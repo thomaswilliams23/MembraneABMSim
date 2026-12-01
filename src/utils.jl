@@ -28,20 +28,20 @@ end
 """
     build_dense_morton(num_cells::SVector{2, Int})
 
-Precompute dense Morton mappings for a grid.
+Precompute dense Morton mappings for a grid with `num_cells[1]` cells in x and `num_cells[2]` in y.
 Returns two vectors:
-- coords_to_z_ix[(y-1)*cols + x] = (dense) Morton index
+- coords_to_z_ix[(y-1)*num_cells[1] + x] = (dense) Morton index
 - z_ix_to_coords[(2*dense-1):(2*dense)] = x, y coords
 """
 function build_dense_morton(num_cells::SVector{2, Int})
 
     #unpack
-    rows = num_cells[1]
-    cols = num_cells[2]
-    tot_cells = rows*cols
+    nx = num_cells[1]
+    ny = num_cells[2]
+    tot_cells = nx*ny
 
     #generate coords, sort by (actual) Morton
-    coords = [(x,y) for y in 1:rows for x in 1:cols]
+    coords = [(x,y) for y in 1:ny for x in 1:nx]
     sort!(coords, by = c -> cartesian2morton([c[1], c[2]]))
 
     #initialise output vectors
@@ -50,7 +50,7 @@ function build_dense_morton(num_cells::SVector{2, Int})
 
     #build mappings
     for (dense, (x,y)) in enumerate(coords)
-        coords_to_z_ix[(y-1)*cols + x] = dense
+        coords_to_z_ix[(y-1)*nx + x] = dense
         z_ix_to_coords[2*dense-1] = x
         z_ix_to_coords[2*dense] = y
     end
@@ -72,6 +72,7 @@ function exposed_area(rad_ins::Float64, rad_sub::Float64, dist::Float64)
 
     dist_err = 1e-6
     if dist<dist_err
+        @assert rad_ins > 0.9*rad_sub "Inserting agent radius $(rad_ins) must be larger than substrate agent radius $(rad_sub) for insertion to occur!"
         return 0.0
     end
 
@@ -184,32 +185,37 @@ end
 
 
 """
-    copy_data_to_cpu_yn(agents::AllAgents, t::Float64)
+    is_interval_step(t::Float64, interval::Float64, dt::Float64) :: Bool
 
-Decides whether to copy data back to CPU this time step based on agent types and current time.
+True if time `t` falls on a whole multiple of `interval`, for a simulation advancing in steps
+of `dt`. Fires on exactly one step per interval. The interval is rounded to the nearest whole
+number of steps (at least 1).
+"""
+@inline function is_interval_step(t::Float64, interval::Float64, dt::Float64)
+    step = round(Int, t / dt)
+    steps_per_interval = max(1, round(Int, interval / dt))
+    return mod(step, steps_per_interval) == 0
+end
+
+
+
+"""
+    copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)
+
+Decides whether to copy data back from the GPU to the CPU this time step: true if the next
+step writes visualisation output, or if a stalled BamA will attempt insertion on the next step.
 """
 function copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)
 
-    t_next_time_step = t + params.system.dt
+    dt = params.system.dt
+    t_next = t + dt
 
-    #first check if there is a BamA in the stalled state, and we will attempt insertion on the next time step
-    attempt_dt_err = 0.1 * params.system.dt
-    if abs(t_next_time_step/params.insertion.attempt_dt - round(t_next_time_step/params.insertion.attempt_dt))<attempt_dt_err
-        for BamA in BamA_agents
-            if BamA.insertion_state == "stalled"
-                return true
-            end
-        end
-    end
+    #visualisation output on the next step
+    is_interval_step(t_next, params.system.vis_dt, dt) && return true
 
-    #next check if we need to copy data out for visualisation this time step
-    time_err = 0.1 * params.system.dt
-    if abs(t_next_time_step/params.system.vis_dt - round(t_next_time_step/params.system.vis_dt))<time_err
-        return true
-    end
-
-    return false
-
+    #a stalled BamA will attempt insertion on the next step
+    return is_interval_step(t_next, params.insertion.attempt_dt, dt) &&
+           any(BamA -> BamA.insertion_state == "stalled", BamA_agents)
 end
 
 
@@ -249,3 +255,14 @@ function get_centroid(positions::Vector{SVector{2, Float64}}, dims::SVector{2, F
     end
 
 end
+
+const DEFAULT_MAX_STEPS_BETWEEN_GRID_SYNC = 100 #TODO: make adaptive? calibrate?
+
+"""
+    max_steps_between_grid_sync(params::AllParams)
+
+Number of steps allowed between full grid rebuilds. Read from `system.max_steps_between_grid_sync`
+if given, otherwise defaults to 100. Between rebuilds, the neighbour search widens its window by
+the distance agents have moved since the last rebuild.
+"""
+max_steps_between_grid_sync(params::AllParams) = something(params.system.max_steps_between_grid_sync, DEFAULT_MAX_STEPS_BETWEEN_GRID_SYNC)
