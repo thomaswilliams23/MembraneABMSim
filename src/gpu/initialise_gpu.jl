@@ -1,15 +1,15 @@
 """
-    initialise_system_gpu(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false)
+    initialise_system_gpu(params::AllParams, ka::KernelAbstractions.Backend; clear_existing_output::Bool=false, suppress_prints::Bool=false)
 
-Initialises the simulation system using a GPU backend. Includes additional data 
-structures necessary for running the simulation with a GPU.
+Initialises the simulation system on the GPU given by the KernelAbstractions backend `ka` (e.g. `MetalBackend()`,
+`CUDABackend()`). Includes additional data structures necessary for running the simulation with a GPU.
 """
-function initialise_system_gpu(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
+function initialise_system_gpu(params::AllParams, ka::KernelAbstractions.Backend; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #build the kernels
-    tether_and_nascent_kernel = _tether_and_nascent_kernel_gpu!(MetalBackend())
-    rescale_kernel = _rescale_kernel_gpu!(MetalBackend())
-    force_kernel = _force_kernel_gpu!(MetalBackend())
+    tether_and_nascent_kernel = _tether_and_nascent_kernel_gpu!(ka)
+    rescale_kernel = _rescale_kernel_gpu!(ka)
+    force_kernel = _force_kernel_gpu!(ka)
 
     # set up output directory structure
     set_up_output_directory(params.system.output_dir; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints)
@@ -27,10 +27,10 @@ function initialise_system_gpu(params::AllParams; clear_existing_output::Bool=fa
             all_data_gpu,
             grid_size_gpu,
             params_gpu
-        ) = initialise_system_random_gpu(force_kernel, params; suppress_prints=suppress_prints, rng=rng)
+        ) = initialise_system_random_gpu(force_kernel, params, ka; suppress_prints=suppress_prints, rng=rng)
     else
         #TODO: implement other initialisation methods?
-        error("Initialisation type $(params.init.method) not recognised.")
+        error("Initialisation type $(params.init.method) not recognised for this device.")
     end
 
     # return the initialised model
@@ -79,7 +79,7 @@ function run_equilibration_gpu!(agents::AllAgents, grid_size::GridSize, grid::Si
             grid_size_gpu, 
             params_gpu
         )
-        KernelAbstractions.synchronize(MetalBackend())
+        synchronize_gpu(all_data_gpu)
         copyto!(all_data_gpu.positions, all_data_gpu.next_positions[1:2*grid_size_gpu.num_agents])
         
         t += params.system.dt
@@ -176,11 +176,11 @@ end
 
 
 """
-    initialise_system_random_gpu(force_kernel, params::AllParams)
+    initialise_system_random_gpu(force_kernel, params::AllParams, ka::KernelAbstractions.Backend)
 
-Initialises agents randomly within the domain and runs equilibration using a GPU backend.
+Initialises agents randomly within the domain and runs equilibration on the GPU given by `ka`.
 """
-function initialise_system_random_gpu(force_kernel, params::AllParams; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
+function initialise_system_random_gpu(force_kernel, params::AllParams, ka::KernelAbstractions.Backend; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #initialise as per CPU version
     grid_size, grid = initialise_grid(params)
@@ -191,7 +191,7 @@ function initialise_system_random_gpu(force_kernel, params::AllParams; suppress_
     grid_size_gpu, params_gpu = initialise_gpu_host_data(grid_size, params)
 
     #initialise GPU-bound data
-    all_data_gpu = initialise_gpu_device_data(grid_size, params)
+    all_data_gpu = initialise_gpu_device_data(grid_size, params, ka)
     
     #build initial grid
     rebuild_grid!(grid_size, grid, agents, params.force.sensing_radius)
@@ -229,11 +229,11 @@ end
 
 
 """
-    initialise_gpu_device_data(grid_size::GridSize, params::AllParams)
+    initialise_gpu_device_data(grid_size::GridSize, params::AllParams, ka::KernelAbstractions.Backend)
 
-Initialises GPU-bound data structures needed for running the simulation on a GPU backend.
+Initialises GPU-bound data structures needed for running the simulation on the GPU given by `ka`.
 """
-function initialise_gpu_device_data(grid_size::GridSize, params::AllParams)
+function initialise_gpu_device_data(grid_size::GridSize, params::AllParams, ka::KernelAbstractions.Backend)
 
     #first build the flat system data
     num_agents_init = (
@@ -251,24 +251,24 @@ function initialise_gpu_device_data(grid_size::GridSize, params::AllParams)
     newly_tethered_buffer_size = 10
 
     #allocate memory on GPU
-    positions = MtlVector{Float32, Metal.PrivateStorage}(undef, 2*num_agents_init)
-    next_positions = MtlVector{Float32, Metal.PrivateStorage}(undef, 2*num_agents_init)
-    effective_radii = MtlVector{Float32, Metal.PrivateStorage}(undef, num_agents_init)
-    identifiers = MtlVector{Int, Metal.PrivateStorage}(undef, num_agents_init)
-    tether_points = MtlVector{Float32, Metal.PrivateStorage}(undef, 2*num_agents_init)
-    agg_dist_since_grid_sync = MtlVector{Float32, Metal.PrivateStorage}(undef, num_agents_init)
+    positions = gpu_vector(ka, Float32, 2*num_agents_init)
+    next_positions = gpu_vector(ka, Float32, 2*num_agents_init)
+    effective_radii = gpu_vector(ka, Float32, num_agents_init)
+    identifiers = gpu_vector(ka, Int, num_agents_init)
+    tether_points = gpu_vector(ka, Float32, 2*num_agents_init)
+    agg_dist_since_grid_sync = gpu_vector(ka, Float32, num_agents_init)
 
-    nascent_to_inserting_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, nascent_buffer_size)
-    nascent_to_substrate_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, nascent_buffer_size)
-    substrate_inserting_ideal_dists = MtlVector{Float32, Metal.PrivateStorage}(undef, nascent_buffer_size)
+    nascent_to_inserting_ixs = gpu_vector(ka, Int, nascent_buffer_size)
+    nascent_to_substrate_ixs = gpu_vector(ka, Int, nascent_buffer_size)
+    substrate_inserting_ideal_dists = gpu_vector(ka, Float32, nascent_buffer_size)
     
-    coords_to_z_ix = MtlVector{Int, Metal.PrivateStorage}(undef, grid_size.tot_num_cells)
-    z_ix_to_coords = MtlVector{Int, Metal.PrivateStorage}(undef, 2*grid_size.tot_num_cells)
-    agent_cell_z_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, num_agents_init)
-    num_agents_in_cell = MtlVector{Int, Metal.PrivateStorage}(undef, grid_size.tot_num_cells)
-    start_agents_in_cell = MtlVector{Int, Metal.PrivateStorage}(undef, grid_size.tot_num_cells)
+    coords_to_z_ix = gpu_vector(ka, Int, grid_size.tot_num_cells)
+    z_ix_to_coords = gpu_vector(ka, Int, 2*grid_size.tot_num_cells)
+    agent_cell_z_ixs = gpu_vector(ka, Int, num_agents_init)
+    num_agents_in_cell = gpu_vector(ka, Int, grid_size.tot_num_cells)
+    start_agents_in_cell = gpu_vector(ka, Int, grid_size.tot_num_cells)
 
-    newly_tethered_sorted_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, newly_tethered_buffer_size)
+    newly_tethered_sorted_ixs = gpu_vector(ka, Int, newly_tethered_buffer_size)
 
     #package together
     all_data_gpu = AllDataGPU(

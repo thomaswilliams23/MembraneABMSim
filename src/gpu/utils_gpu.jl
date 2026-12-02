@@ -1,4 +1,23 @@
 """
+    gpu_vector(ka::KernelAbstractions.Backend, T::Type, n::Int)
+
+Allocates an uninitialised length-`n` device vector of element type `T` on the device `ka` belongs to. The
+only device-specific allocation: each method pins the device's storage mode explicitly rather than relying
+on `KernelAbstractions.allocate` defaults.
+"""
+gpu_vector(::MetalBackend, ::Type{T}, n::Int) where T = MtlVector{T, Metal.PrivateStorage}(undef, n)
+gpu_vector(::CUDABackend, ::Type{T}, n::Int) where T = CuArray{T, 1, CUDA.DeviceMemory}(undef, n)
+
+
+"""
+    synchronize_gpu(all_data_gpu::AllDataGPU)
+
+Waits for all work queued on the device that holds `all_data_gpu` to complete.
+"""
+synchronize_gpu(all_data_gpu::AllDataGPU) = KernelAbstractions.synchronize(get_backend(all_data_gpu.positions))
+
+
+"""
     shortest_vec_gpu(pos1::SVector{2, Float32}, pos2::SVector{2, Float32}, dims::SVector{2, Float32}) :: SVector{2, Float32}
 
 Returns the shortest vector between two positions, accounting for periodic boundaries.

@@ -6,7 +6,7 @@ In the case where a nascent agent has been promoted, copy across all updated nas
 function update_nascent_promotion_gpu!(all_data_gpu::AllDataGPU, system_flat_cpu::AllAgentsFlat, grid_size::GridSize)
 
     #check that no GPU processes are ongoing
-    KernelAbstractions.synchronize(MetalBackend())
+    synchronize_gpu(all_data_gpu)
 
     #update nascent to inserting indices
     copyto!(all_data_gpu.nascent_to_inserting_ixs, system_flat_cpu.nascent_to_inserting_ixs)
@@ -32,13 +32,12 @@ In the case where agents have just become tethered, copy across their sorted ind
 function update_newly_tethered_sorted_ixs_gpu!(all_data_gpu::AllDataGPU, newly_tethered_sorted_ixs::Vector{Int})
 
     #check that no GPU processes are ongoing
-    KernelAbstractions.synchronize(MetalBackend())
+    synchronize_gpu(all_data_gpu)
 
     #handle resizing
     curr_capacity = length(all_data_gpu.newly_tethered_sorted_ixs)
     if length(newly_tethered_sorted_ixs)>curr_capacity
-        size_increase_ratio = 1.25
-        new_vec_size = ceil(Int, size_increase_ratio*length(newly_tethered_sorted_ixs))
+        new_vec_size = grown_capacity(curr_capacity, length(newly_tethered_sorted_ixs))
         all_data_gpu.newly_tethered_sorted_ixs = resize_gpu(all_data_gpu.newly_tethered_sorted_ixs, curr_capacity, new_vec_size)
     end
 
@@ -60,8 +59,7 @@ function copy_data_to_gpu!(all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU,
     curr_grid_vec_capacity = length(all_data_gpu.num_agents_in_cell)
     curr_nascent_capacity = length(all_data_gpu.nascent_to_substrate_ixs)
     if grid_size.num_agents>curr_agent_vec_capacity
-        size_increase_ratio = 1.25
-        new_agent_vec_size = ceil(Int, size_increase_ratio*grid_size.num_agents)
+        new_agent_vec_size = grown_capacity(curr_agent_vec_capacity, grid_size.num_agents)
         all_data_gpu.positions = resize_gpu(all_data_gpu.positions, 2*curr_agent_vec_capacity, 2*new_agent_vec_size)
         all_data_gpu.next_positions = resize_gpu(all_data_gpu.next_positions, 2*curr_agent_vec_capacity, 2*new_agent_vec_size)
         all_data_gpu.effective_radii = resize_gpu(all_data_gpu.effective_radii, curr_agent_vec_capacity, new_agent_vec_size)
@@ -71,16 +69,14 @@ function copy_data_to_gpu!(all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU,
         all_data_gpu.agent_cell_z_ixs = resize_gpu(all_data_gpu.agent_cell_z_ixs, curr_agent_vec_capacity, new_agent_vec_size)
     end
     if grid_size.tot_num_cells>curr_grid_vec_capacity
-        size_increase_ratio = 1.25
-        new_grid_vec_size = ceil(Int, size_increase_ratio*grid_size.tot_num_cells)
+        new_grid_vec_size = grown_capacity(curr_grid_vec_capacity, grid_size.tot_num_cells)
         all_data_gpu.coords_to_z_ix = resize_gpu(all_data_gpu.coords_to_z_ix, curr_grid_vec_capacity, new_grid_vec_size)
         all_data_gpu.z_ix_to_coords = resize_gpu(all_data_gpu.z_ix_to_coords, 2*curr_grid_vec_capacity, 2*new_grid_vec_size)
         all_data_gpu.num_agents_in_cell = resize_gpu(all_data_gpu.num_agents_in_cell, curr_grid_vec_capacity, new_grid_vec_size)
         all_data_gpu.start_agents_in_cell = resize_gpu(all_data_gpu.start_agents_in_cell, curr_grid_vec_capacity, new_grid_vec_size)
     end
     if length(system_flat_cpu.nascent_to_substrate_ixs) > curr_nascent_capacity
-        size_increase_ratio = 1.25
-        new_vec_size = ceil(Int, size_increase_ratio * length(system_flat_cpu.nascent_to_substrate_ixs))
+        new_vec_size = grown_capacity(curr_nascent_capacity, length(system_flat_cpu.nascent_to_substrate_ixs))
         all_data_gpu.nascent_to_substrate_ixs = resize_gpu(all_data_gpu.nascent_to_substrate_ixs, curr_nascent_capacity, new_vec_size)
         all_data_gpu.nascent_to_inserting_ixs = resize_gpu(all_data_gpu.nascent_to_inserting_ixs, curr_nascent_capacity, new_vec_size)
         all_data_gpu.substrate_inserting_ideal_dists = resize_gpu(all_data_gpu.substrate_inserting_ideal_dists, curr_nascent_capacity, new_vec_size)
@@ -131,7 +127,7 @@ Copies position and aggregate distance data from GPU to CPU.
 function copy_data_to_cpu_from_gpu!(system_flat_cpu::AllAgentsFlat, agents::AllAgents, all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU)
 
     #make sure all previous GPU operations are complete
-    KernelAbstractions.synchronize(MetalBackend())
+    synchronize_gpu(all_data_gpu)
 
     #copy the new positions and aggregate distances out to the cpu
     copyto!(system_flat_cpu.positions, all_data_gpu.next_positions[1:2*grid_size_gpu.num_agents])
@@ -173,8 +169,18 @@ end
 
 Resizes a GPU vector to a new size, preserving existing data. Avoids fragmentation.
 """
-@inline function resize_gpu(gpu_vec::MtlVector{T, Metal.PrivateStorage}, curr_size::Int, new_size::Int) where T <: Union{Float32, Int}
+@inline function resize_gpu(gpu_vec::AbstractVector{T}, curr_size::Int, new_size::Int) where T <: Union{Float32, Int}
     new_buffer = similar(gpu_vec, new_size)
     copyto!(new_buffer, gpu_vec[1:curr_size])
     return new_buffer
 end
+
+
+"""
+    grown_capacity(curr_capacity::Int, needed::Int) :: Int
+
+Returns the new length of a device buffer that must hold `needed` elements but holds only `curr_capacity`:
+25% more than its current capacity, or exactly `needed` if that is more. Growing geometrically from the
+current capacity keeps reallocations rare when the agent count rises steadily.
+"""
+grown_capacity(curr_capacity::Int, needed::Int) = ceil(Int, max(1.25 * curr_capacity, needed))

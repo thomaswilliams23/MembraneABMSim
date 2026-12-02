@@ -77,12 +77,12 @@ end
 
 """
     _tether_and_nascent_kernel_gpu!(
-        next_positions::MtlDeviceVector{Float32},
-        effective_radii::MtlDeviceVector{Float32},
-        identifiers::MtlDeviceVector{Int},
-        tether_points::MtlDeviceVector{Float32},
-        substrate_inserting_ideal_dists::MtlDeviceVector{Float32},
-        newly_tethered_sorted_ixs::MtlDeviceVector{Int},
+        next_positions::AbstractVector{Float32},
+        effective_radii::AbstractVector{Float32},
+        identifiers::AbstractVector{Int},
+        tether_points::AbstractVector{Float32},
+        substrate_inserting_ideal_dists::AbstractVector{Float32},
+        newly_tethered_sorted_ixs::AbstractVector{Int},
         effective_rad_incs::SVector{7, Float32},
         ideal_dist_incs::SVector{7, Float32},
         num_newly_tethered::Int
@@ -92,12 +92,12 @@ GPU kernel that sets up new tethers and grows nascent agents. Works on `next_pos
 the latest device positions.
 """
 @kernel function _tether_and_nascent_kernel_gpu!(
-    next_positions::MtlDeviceVector{Float32},
-    effective_radii::MtlDeviceVector{Float32},
-    identifiers::MtlDeviceVector{Int},
-    tether_points::MtlDeviceVector{Float32},
-    substrate_inserting_ideal_dists::MtlDeviceVector{Float32},
-    newly_tethered_sorted_ixs::MtlDeviceVector{Int},
+    next_positions::AbstractVector{Float32},
+    effective_radii::AbstractVector{Float32},
+    identifiers::AbstractVector{Int},
+    tether_points::AbstractVector{Float32},
+    substrate_inserting_ideal_dists::AbstractVector{Float32},
+    newly_tethered_sorted_ixs::AbstractVector{Int},
     effective_rad_incs::SVector{7, Float32},
     ideal_dist_incs::SVector{7, Float32},
     num_newly_tethered::Int
@@ -139,10 +139,10 @@ end
 
 """
     _rescale_kernel_gpu!(
-        next_positions::MtlDeviceVector{Float32},
-        identifiers::MtlDeviceVector{Int},
-        tether_points::MtlDeviceVector{Float32},
-        agg_dist_since_grid_sync::MtlDeviceVector{Float32},
+        next_positions::AbstractVector{Float32},
+        identifiers::AbstractVector{Int},
+        tether_points::AbstractVector{Float32},
+        agg_dist_since_grid_sync::AbstractVector{Float32},
         dims::SVector{2, Float32},
         scale_factor::Float32
     )
@@ -152,10 +152,10 @@ GPU kernel mirroring `apply_scale_factor!`: dilates each agent's position (in pl
 of tethered agents, and scales the neighbour-search margin. `dims` are the dimensions before rescaling.
 """
 @kernel function _rescale_kernel_gpu!(
-    next_positions::MtlDeviceVector{Float32},
-    identifiers::MtlDeviceVector{Int},
-    tether_points::MtlDeviceVector{Float32},
-    agg_dist_since_grid_sync::MtlDeviceVector{Float32},
+    next_positions::AbstractVector{Float32},
+    identifiers::AbstractVector{Int},
+    tether_points::AbstractVector{Float32},
+    agg_dist_since_grid_sync::AbstractVector{Float32},
     dims::SVector{2, Float32},
     scale_factor::Float32
     )
