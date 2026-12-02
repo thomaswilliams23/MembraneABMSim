@@ -184,13 +184,11 @@ of tethered agents, and scales the neighbour-search margin. `dims` are the dimen
     next_positions[2*sorted_ix]   = new_pos[2]
 
     # move the tether point with the agent
+    # (unlike apply_scale_factor!, tether points are not wrapped into the domain when it shrinks: the
+    # device never shrinks it for real, as initial shrinkage runs on the host, and tether points are
+    # only ever used through periodic distances, so a point just outside the domain is equivalent)
     if is_tethered==1
         new_tether_pos = new_pos + agent_to_tether_vec
-        # if the domain shrinks, wrap the tether point back into it
-        if scale_factor < 1.0f0
-            new_dims = scale_factor * dims
-            new_tether_pos = SVector{2, Float32}(mod(new_tether_pos[1], new_dims[1]), mod(new_tether_pos[2], new_dims[2]))
-        end
         tether_points[2*sorted_ix-1] = new_tether_pos[1]
         tether_points[2*sorted_ix] = new_tether_pos[2]
     end
