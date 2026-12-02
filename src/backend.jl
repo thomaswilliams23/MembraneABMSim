@@ -95,23 +95,6 @@ push_nascent_promotion!(state::SimState{<:SimBackendMetal}) =
 push_nascent_promotion!(state::SimState{<:SimBackendCUDA}) =
     update_nascent_promotion_CUDA!(state.backend.all_data, state.flat, state.grid_size)
 
-"""
-    push_newly_tethered!(state::SimState, newly_tethered_sorted_ixs::Vector{Int})
-
-Sends the sorted indices of newly tethered agents to the device (no-op on CPU, or when there are none).
-"""
-push_newly_tethered!(state::SimState{SimBackendCPU}, newly_tethered_sorted_ixs::Vector{Int}) = nothing
-function push_newly_tethered!(state::SimState{<:SimBackendMetal}, newly_tethered_sorted_ixs::Vector{Int})
-    if length(newly_tethered_sorted_ixs) > 0
-        update_newly_tethered_sorted_ixs_metal!(state.backend.all_data, newly_tethered_sorted_ixs)
-    end
-end
-function push_newly_tethered!(state::SimState{<:SimBackendCUDA}, newly_tethered_sorted_ixs::Vector{Int})
-    if length(newly_tethered_sorted_ixs) > 0
-        update_newly_tethered_sorted_ixs_CUDA!(state.backend.all_data, newly_tethered_sorted_ixs)
-    end
-end
-
 
 """
     copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)

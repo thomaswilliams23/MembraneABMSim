@@ -33,15 +33,15 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 
 ## Architecture
 
-**Simulation loop** (`run_sim` and `step!`, src/main.jl; `initialise_sim`, src/initialise.jl; backend helpers (`resolve_device`, host/device transfers such as `copy_to_host!` / `copy_to_device!`, `copy_data_to_cpu_yn`), src/backend.jl; the backend-dispatched step operations `update_domain!`, src/domain.jl, and `advance_positions!`, src/forces.jl; `SimState`, src/types/SystemTypes.jl; backend types, src/types/BackendTypes.jl):
+**Simulation loop** (`run_sim` and `step!`, src/main.jl; `initialise_sim`, src/initialise.jl; backend helpers (`resolve_device`, host/device transfers such as `copy_to_host!` / `copy_to_device!`, `copy_data_to_cpu_yn`), src/backend.jl; `domain_scale_factor`, src/domain.jl; the backend-dispatched step operations `apply_non_force_updates!`, src/main.jl, and `advance_positions!`, src/forces.jl; `SimState`, src/types/SystemTypes.jl; backend types, src/types/BackendTypes.jl):
 1. Parse the JSON config into `AllParams` (src/types/ParamTypes.jl, via JSON3/StructTypes).
 2. `initialise_sim` precomputes the nascent-insertion lookup tables (`build_nascent_added_area_lookup`, `compute_nascent_incs`), initialises the system (random / specify_positions / from_checkpoint) and returns a `SimState`. The state holds the agents, the grid, the backend (`SimBackendCPU` / `SimBackendMetal` / `SimBackendCUDA`) and the `rng`.
-3. `run_sim` calls `step!(state, params, t)` once per step and writes output every `vis_dt`. Device-specific work inside a step is dispatched on the backend type (`copy_to_host!`, `update_domain!`, `advance_positions!`, ...), not branched on a device string.
+3. `run_sim` calls `step!(state, params, t)` once per step and writes output every `vis_dt`. Device-specific work inside a step is dispatched on the backend type (`copy_to_host!`, `apply_non_force_updates!`, `advance_positions!`, ...), not branched on a device string.
 4. Each step (`step!`):
    - Update the BAM and Lpt insertion subsystems (src/biology.jl).
    - Rebuild the grid if the agent count changed (`sync_grid!`, src/update_grid.jl).
    - Update tethering and assembly, then grow the nascent agents (src/nascent.jl).
-   - Rescale the domain by the area those insertions added (`update_domain!`, src/domain.jl). On a GPU this also applies the other non-force position updates (tethering, nascent sizes), so it runs every step.
+   - Compute the domain scale factor for the area those insertions added (`domain_scale_factor`, src/domain.jl), then apply tethering, nascent growth and rescaling to the positions the force step reads (`apply_non_force_updates!`, src/main.jl). On the CPU the first two already happened in place, so only the rescale remains. On a GPU all three reach the device in one fused kernel launch, so it runs every step.
    - Apply diffusion and forces (`advance_positions!`, src/forces.jl).
    - Write output every `vis_dt`.
 

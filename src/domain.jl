@@ -1,44 +1,4 @@
 """
-    update_domain!(state::SimState, params::AllParams, t::Float64, newly_tethered_sorted_ixs::Vector{Int})
-
-Rescales the domain for the area added by insertions (if growth is allowed). On a GPU this also
-applies the other non-force position updates (tethering, nascent sizes), so it runs every step.
-"""
-function update_domain!(state::SimState{SimBackendCPU}, params::AllParams, t::Float64, newly_tethered_sorted_ixs::Vector{Int})
-    scale_factor = domain_scale_factor(state, params, t)
-    if scale_factor != 1.0
-        apply_scale_factor!(state.agents, state.flat, state.grid_size, scale_factor)
-    end
-end
-function update_domain!(state::SimState{<:SimBackendMetal}, params::AllParams, t::Float64, newly_tethered_sorted_ixs::Vector{Int})
-    b = state.backend
-    compute_non_force_position_changes_metal!(
-        b.non_force_position_kernel,
-        b.all_data,
-        state.grid_size,
-        b.grid_size_dev,
-        b.effective_rad_incs,
-        b.ideal_dist_incs,
-        newly_tethered_sorted_ixs,
-        domain_scale_factor(state, params, t)
-    )
-end
-function update_domain!(state::SimState{<:SimBackendCUDA}, params::AllParams, t::Float64, newly_tethered_sorted_ixs::Vector{Int})
-    b = state.backend
-    compute_non_force_position_changes_CUDA!(
-        b.non_force_position_kernel,
-        b.all_data,
-        state.grid_size,
-        b.grid_size_dev,
-        b.effective_rad_incs,
-        b.ideal_dist_incs,
-        newly_tethered_sorted_ixs,
-        domain_scale_factor(state, params, t)
-    )
-end
-
-
-"""
     domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: Float64
 
 Returns the factor by which to scale each domain dimension this time step so that the membrane

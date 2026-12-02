@@ -13,6 +13,10 @@ Applies non-force-driven changes to agent positions using a CUDA GPU kernel. Spe
  - updating effective radii of nascent agents
 
  We also update the grid dimensions.
+
+The host has already applied the tethering and nascent updates to its own copies; this mirrors them onto
+the device together with the rescaling, in one kernel launch. It therefore runs every step, even when the
+domain is not growing. Called from `apply_non_force_updates!`.
 """
 function compute_non_force_position_changes_CUDA!(
     non_force_position_kernel,
