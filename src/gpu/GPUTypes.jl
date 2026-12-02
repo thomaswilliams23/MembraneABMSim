@@ -46,31 +46,33 @@ end
 
 
 """
-    AllDataGPU
+    AllDataGPU{FV, IV}
 
 Mutable struct aggregating all vector data required by the GPU for force calculations, including agent and grid data.
-Lives on GPU.
+Lives on GPU. `FV` and `IV` are the device's concrete Float32 and Int vector types (e.g.
+`MtlVector{Float32, Metal.PrivateStorage}`), inferred from the arrays it is built with, so field access stays
+type-stable whichever device it is on.
 """
-mutable struct AllDataGPU
+mutable struct AllDataGPU{FV<:AbstractVector{Float32}, IV<:AbstractVector{Int}}
     #these fields from AllAgentsFlat
-    positions::MtlVector{Float32, Metal.PrivateStorage}
-    next_positions::MtlVector{Float32, Metal.PrivateStorage}
-    effective_radii::MtlVector{Float32, Metal.PrivateStorage}
-    identifiers::MtlVector{Int, Metal.PrivateStorage}
-    tether_points::MtlVector{Float32, Metal.PrivateStorage}
-    agg_dist_since_grid_sync::MtlVector{Float32, Metal.PrivateStorage}
-    nascent_to_inserting_ixs::MtlVector{Int, Metal.PrivateStorage}
-    nascent_to_substrate_ixs::MtlVector{Int, Metal.PrivateStorage}
-    substrate_inserting_ideal_dists::MtlVector{Float32, Metal.PrivateStorage}
+    positions::FV
+    next_positions::FV
+    effective_radii::FV
+    identifiers::IV
+    tether_points::FV
+    agg_dist_since_grid_sync::FV
+    nascent_to_inserting_ixs::IV
+    nascent_to_substrate_ixs::IV
+    substrate_inserting_ideal_dists::FV
 
     #these fields from SimGrid
-    coords_to_z_ix::MtlVector{Int, Metal.PrivateStorage}
-    z_ix_to_coords::MtlVector{Int, Metal.PrivateStorage}
-    agent_cell_z_ixs::MtlVector{Int, Metal.PrivateStorage}
-    num_agents_in_cell::MtlVector{Int, Metal.PrivateStorage}
-    start_agents_in_cell::MtlVector{Int, Metal.PrivateStorage}
+    coords_to_z_ix::IV
+    z_ix_to_coords::IV
+    agent_cell_z_ixs::IV
+    num_agents_in_cell::IV
+    start_agents_in_cell::IV
 
     #additional field for efficient updating when tethers form
-    newly_tethered_sorted_ixs::MtlVector{Int, Metal.PrivateStorage}
+    newly_tethered_sorted_ixs::IV
 end
 

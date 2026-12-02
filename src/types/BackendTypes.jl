@@ -17,11 +17,11 @@ struct SimBackendCPU <: AbstractSimBackend end
 
 GPU backend: the compiled kernels, the device-side data, and Float32 copies of the nascent increments.
 """
-struct SimBackendGPU{FK, TK, RK} <: AbstractSimBackend
+struct SimBackendGPU{FK, TK, RK, AD<:AllDataGPU} <: AbstractSimBackend
     force_kernel::FK
     tether_and_nascent_kernel::TK
     rescale_kernel::RK
-    all_data::AllDataGPU
+    all_data::AD
     grid_size_dev::GridSizeGPU
     params_dev::ParamsGPU
     effective_rad_incs::SVector{7, Float32}
