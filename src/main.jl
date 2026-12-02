@@ -173,7 +173,7 @@ function run_sweep(sweep_config_pathname::String; run_serially_yn::Bool=false)
     completed_sims = zeros(length(all_sims))
 
     #decide if we can parallelise based on device type
-    if def_params.system.device == "cuda" || def_params.system.device == "metal"
+    if resolve_device(def_params; suppress_prints=true) != "cpu"
         println("Running sweep serially due to GPU device usage")
         run_serially_yn = true
     end
