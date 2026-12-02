@@ -8,8 +8,8 @@ function advance_positions!(state::SimState{SimBackendCPU}, params::AllParams, t
     compute_diffusion!(state.agents, state.flat, state.grid_size, params; rng=state.rng)
     resolve_forces_cpu!(state.agents, state.grid_size, state.grid, state.flat, params)
 end
-function advance_positions!(state::SimState{<:SimBackendMetal}, params::AllParams, t::Float64)
-    resolve_forces_metal!(state.backend.force_kernel, state.backend.all_data, state.backend.grid_size_dev, state.backend.params_dev)
+function advance_positions!(state::SimState{<:SimBackendGPU}, params::AllParams, t::Float64)
+    resolve_forces_gpu!(state.backend.force_kernel, state.backend.all_data, state.backend.grid_size_dev, state.backend.params_dev)
     if copy_data_to_cpu_yn(state.agents.OMP.BamA, params, t)
         copy_to_host!(state)
     end

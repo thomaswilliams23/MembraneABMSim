@@ -34,12 +34,12 @@ function initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng()
             grid_size,
             grid,
             system_flat_cpu,
-            all_data_metal,
-            grid_size_metal,
-            params_metal
-        ) = initialise_system_metal(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
-        backend = SimBackendMetal(force_kernel, tether_and_nascent_kernel, rescale_kernel, all_data_metal, grid_size_metal, params_metal,
-                                  Float32.(effective_rad_incs), Float32.(ideal_dist_incs))
+            all_data_gpu,
+            grid_size_gpu,
+            params_gpu
+        ) = initialise_system_gpu(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendGPU(force_kernel, tether_and_nascent_kernel, rescale_kernel, all_data_gpu, grid_size_gpu, params_gpu,
+                                Float32.(effective_rad_incs), Float32.(ideal_dist_incs))
     elseif device == "cuda"
         (
             tether_and_nascent_kernel,

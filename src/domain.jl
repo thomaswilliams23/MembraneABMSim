@@ -3,7 +3,7 @@
 
 Scales the domain dimensions by `scale_factor` (from `domain_scale_factor`) and dilates all agent
 positions with them, preserving tether vectors. On the CPU nothing happens when `scale_factor == 1`.
-On a GPU the dilation runs on the device (`rescale_domain_metal!` / `rescale_domain_CUDA!`), in
+On a GPU the dilation runs on the device (`rescale_domain_gpu!` / `rescale_domain_CUDA!`), in
 Float32 with the rounding error carried between steps (`float32_scale_factor`), so even with
 `scale_factor == 1` it may apply the small correction it still owes (up to about 6e-8).
 """
@@ -12,8 +12,8 @@ function rescale_domain!(state::SimState{SimBackendCPU}, scale_factor::Float64)
         apply_scale_factor!(state.agents, state.flat, state.grid_size, scale_factor)
     end
 end
-rescale_domain!(state::SimState{<:SimBackendMetal}, scale_factor::Float64) =
-    rescale_domain_metal!(state.backend.rescale_kernel, state.backend.all_data, state.grid_size, state.backend.grid_size_dev, scale_factor)
+rescale_domain!(state::SimState{<:SimBackendGPU}, scale_factor::Float64) =
+    rescale_domain_gpu!(state.backend.rescale_kernel, state.backend.all_data, state.grid_size, state.backend.grid_size_dev, scale_factor)
 rescale_domain!(state::SimState{<:SimBackendCUDA}, scale_factor::Float64) =
     rescale_domain_CUDA!(state.backend.rescale_kernel, state.backend.all_data, state.grid_size, state.backend.grid_size_dev, scale_factor)
 

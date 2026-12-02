@@ -1,82 +1,82 @@
 """
-    update_tethers_and_nascent_metal!(tether_and_nascent_kernel, all_data_metal::AllDataMetal,
-                                      grid_size_metal::GridSizeMetal,
-                                      effective_rad_incs_metal::SVector{7, Float32},
-                                      ideal_dist_incs_metal::SVector{7, Float32},
+    update_tethers_and_nascent_gpu!(tether_and_nascent_kernel, all_data_gpu::AllDataGPU,
+                                      grid_size_gpu::GridSizeGPU,
+                                      effective_rad_incs_gpu::SVector{7, Float32},
+                                      ideal_dist_incs_gpu::SVector{7, Float32},
                                       newly_tethered_sorted_ixs::Vector{Int})
 
 Mirrors onto the device the non-force updates the host has already made to its own copies this step:
  - formation of new tethers (tether point and tethered identifier), for the agents whose sorted indices
-   were sent with `update_newly_tethered_sorted_ixs_metal!`
+   were sent with `update_newly_tethered_sorted_ixs_gpu!`
  - updating nascent-inserting ideal distances
  - updating effective radii of nascent agents
 """
-function update_tethers_and_nascent_metal!(
+function update_tethers_and_nascent_gpu!(
     tether_and_nascent_kernel,
-    all_data_metal::AllDataMetal,
-    grid_size_metal::GridSizeMetal,
-    effective_rad_incs_metal::SVector{7, Float32},
-    ideal_dist_incs_metal::SVector{7, Float32},
+    all_data_gpu::AllDataGPU,
+    grid_size_gpu::GridSizeGPU,
+    effective_rad_incs_gpu::SVector{7, Float32},
+    ideal_dist_incs_gpu::SVector{7, Float32},
     newly_tethered_sorted_ixs::Vector{Int}
     )
 
     tether_and_nascent_kernel(
-        all_data_metal.next_positions,
-        all_data_metal.effective_radii,
-        all_data_metal.identifiers,
-        all_data_metal.tether_points,
-        all_data_metal.substrate_inserting_ideal_dists,
-        all_data_metal.newly_tethered_sorted_ixs,
-        effective_rad_incs_metal,
-        ideal_dist_incs_metal,
+        all_data_gpu.next_positions,
+        all_data_gpu.effective_radii,
+        all_data_gpu.identifiers,
+        all_data_gpu.tether_points,
+        all_data_gpu.substrate_inserting_ideal_dists,
+        all_data_gpu.newly_tethered_sorted_ixs,
+        effective_rad_incs_gpu,
+        ideal_dist_incs_gpu,
         length(newly_tethered_sorted_ixs);
-        ndrange=grid_size_metal.num_agents
+        ndrange=grid_size_gpu.num_agents
     )
 end
 
 
 """
-    rescale_domain_metal!(rescale_kernel, all_data_metal::AllDataMetal, grid_size::GridSize,
-                          grid_size_metal::GridSizeMetal, scale_factor::Float64)
+    rescale_domain_gpu!(rescale_kernel, all_data_gpu::AllDataGPU, grid_size::GridSize,
+                          grid_size_gpu::GridSizeGPU, scale_factor::Float64)
 
 Device counterpart of `apply_scale_factor!`: dilates all device positions by `scale_factor` (from
 `domain_scale_factor`), preserving tether vectors, and scales the grid dimensions on host and device.
 """
-function rescale_domain_metal!(
+function rescale_domain_gpu!(
     rescale_kernel,
-    all_data_metal::AllDataMetal,
+    all_data_gpu::AllDataGPU,
     grid_size::GridSize,
-    grid_size_metal::GridSizeMetal,
+    grid_size_gpu::GridSizeGPU,
     scale_factor::Float64
     )
 
     #the kernel works in Float32, which can't represent small per-step growth factors exactly, so carry
     #the rounding error into later steps (see float32_scale_factor)
-    scale_factor_metal, grid_size_metal.scale_residual = float32_scale_factor(grid_size_metal.scale_residual, scale_factor)
+    scale_factor_gpu, grid_size_gpu.scale_residual = float32_scale_factor(grid_size_gpu.scale_residual, scale_factor)
 
     #rescale the device positions (the kernel reads the device dims from before this step's rescale)
-    if scale_factor_metal != 1.0f0
+    if scale_factor_gpu != 1.0f0
         rescale_kernel(
-            all_data_metal.next_positions,
-            all_data_metal.identifiers,
-            all_data_metal.tether_points,
-            all_data_metal.agg_dist_since_grid_sync,
-            grid_size_metal.dims,
-            scale_factor_metal;
-            ndrange=grid_size_metal.num_agents
+            all_data_gpu.next_positions,
+            all_data_gpu.identifiers,
+            all_data_gpu.tether_points,
+            all_data_gpu.agg_dist_since_grid_sync,
+            grid_size_gpu.dims,
+            scale_factor_gpu;
+            ndrange=grid_size_gpu.num_agents
         )
     end
 
     #change dims HERE (not before kernel call); the device dims follow the host dims directly
     grid_size.dims *= scale_factor
-    grid_size_metal.dims = Float32.(grid_size.dims)
+    grid_size_gpu.dims = Float32.(grid_size.dims)
 end
 
 
 
 
 """
-    _tether_and_nascent_kernel_metal!(
+    _tether_and_nascent_kernel_gpu!(
         next_positions::MtlDeviceVector{Float32},
         effective_radii::MtlDeviceVector{Float32},
         identifiers::MtlDeviceVector{Int},
@@ -88,10 +88,10 @@ end
         num_newly_tethered::Int
     )
 
-Metal GPU kernel that sets up new tethers and grows nascent agents. Works on `next_positions`, which hold
+GPU kernel that sets up new tethers and grows nascent agents. Works on `next_positions`, which hold
 the latest device positions.
 """
-@kernel function _tether_and_nascent_kernel_metal!(
+@kernel function _tether_and_nascent_kernel_gpu!(
     next_positions::MtlDeviceVector{Float32},
     effective_radii::MtlDeviceVector{Float32},
     identifiers::MtlDeviceVector{Int},
@@ -107,7 +107,7 @@ the latest device positions.
     sorted_ix = @index(Global)
 
     # parse this agent's identifier
-    agent_data = parse_identifier_metal(identifiers[sorted_ix])
+    agent_data = parse_identifier_gpu(identifiers[sorted_ix])
     agent_type_num = agent_data[2]
     is_nascent = agent_data[3]
     nascent_ix = agent_data[5]
@@ -138,7 +138,7 @@ end
 
 
 """
-    _rescale_kernel_metal!(
+    _rescale_kernel_gpu!(
         next_positions::MtlDeviceVector{Float32},
         identifiers::MtlDeviceVector{Int},
         tether_points::MtlDeviceVector{Float32},
@@ -147,11 +147,11 @@ end
         scale_factor::Float32
     )
 
-Metal GPU kernel mirroring `apply_scale_factor!`: dilates each agent's position (in place in
+GPU kernel mirroring `apply_scale_factor!`: dilates each agent's position (in place in
 `next_positions`, the latest device positions) about the origin, preserving the agent-to-tether vector
 of tethered agents, and scales the neighbour-search margin. `dims` are the dimensions before rescaling.
 """
-@kernel function _rescale_kernel_metal!(
+@kernel function _rescale_kernel_gpu!(
     next_positions::MtlDeviceVector{Float32},
     identifiers::MtlDeviceVector{Int},
     tether_points::MtlDeviceVector{Float32},
@@ -164,14 +164,14 @@ of tethered agents, and scales the neighbour-search margin. `dims` are the dimen
     sorted_ix = @index(Global)
 
     # is this agent tethered?
-    is_tethered = parse_identifier_metal(identifiers[sorted_ix])[1]
+    is_tethered = parse_identifier_gpu(identifiers[sorted_ix])[1]
 
     # current position
     pos = SVector{2, Float32}(next_positions[2*sorted_ix-1], next_positions[2*sorted_ix])
 
     # agent-to-tether vector, to be preserved
     if is_tethered==1
-        agent_to_tether_vec = shortest_vec_metal(
+        agent_to_tether_vec = shortest_vec_gpu(
             pos,
             SVector{2, Float32}(tether_points[2*sorted_ix-1], tether_points[2*sorted_ix]),
             dims
