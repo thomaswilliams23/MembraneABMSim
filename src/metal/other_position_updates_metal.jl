@@ -122,6 +122,10 @@ Metal GPU kernel for computing non-force position changes.
             if newly_tethered_sorted_ixs[i]==sorted_ix
                 # remember this agent is now tethered
                 is_tethered = 1
+                # and tell the force kernel (the sign of an identifier means tethered)
+                if identifiers[sorted_ix] > 0
+                    identifiers[sorted_ix] = -identifiers[sorted_ix]
+                end
                 # set tether position to current position
                 tether_points[2*sorted_ix-1] = positions[2*sorted_ix-1]
                 tether_points[2*sorted_ix] = positions[2*sorted_ix]

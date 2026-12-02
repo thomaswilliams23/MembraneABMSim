@@ -118,6 +118,17 @@ const F32_POS_TOL = 10 * eps(Float32)
                 @test isapprox(area(gpu), area(cpu); rtol=1e-5)
             end
 
+            @testset "a newly tethered agent is tethered on the device at once" begin
+                # the device force kernel only applies the tether constraint to agents it knows are
+                # tethered, so a new tether must reach the device without waiting for a grid rebuild
+                p = quiet_params(OmpA=(tether_rate=1e9,), system=(max_steps_between_grid_sync=10^6,))
+                _, (gpu, ps) = twin_states(p, backend; OmpA=4, LPS=40, assembled=false)
+                @test !any(host_tethered_flags(gpu))
+                run_steps!(gpu, ps, 2)
+                @test count(host_tethered_flags(gpu)) == 4            # every OmpA tethered (effectively certain)
+                @test device_tethered_flags(gpu) == host_tethered_flags(gpu)
+            end
+
             @testset "a new nascent LPS starts at its initial distance from its LptD" begin
                 # New nascent agents are placed relative to the inserter's position in the host
                 # structs, which on a GPU can be stale. Here overlapping LPS push the LptD around

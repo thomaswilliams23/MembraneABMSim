@@ -21,6 +21,10 @@ flat_tether(state, a::M.AbstractAgent) = flat_tether(state.flat, sorted_ix(state
 "distance each agent has moved since the last grid rebuild (the neighbour search's margin)"
 moved_since_rebuild(state) = state.flat.agg_dist_since_grid_sync[1:state.grid_size.num_agents]
 
+"tethered flag of every agent (sorted order) in the host flat identifiers, and on the device (GPU backends)"
+host_tethered_flags(state) = [M.parse_identifier(id)[1] for id in state.flat.identifiers[1:state.grid_size.num_agents]]
+device_tethered_flags(state) = [M.parse_identifier(id)[1] for id in Array(state.backend.all_data.identifiers)[1:state.grid_size.num_agents]]
+
 "decoded identifier of sorted agent `s`: (tethered, type, nascent, inserting, nascent_ix)"
 function flat_identity(flat, s)
     is_tethered, type, is_nascent, is_inserting, nascent_ix = M.parse_identifier(flat.identifiers[s])
