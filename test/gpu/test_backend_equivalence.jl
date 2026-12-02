@@ -1,5 +1,5 @@
-# GPU backends (src/metal/, src/cuda/, src/backend.jl) against the CPU and the brute-force
-# oracle. Every testset runs once per backend whose device is present; a missing device is
+# The GPU backend (src/gpu/, src/backend.jl) against the CPU and the brute-force oracle.
+# Every testset runs once per GPU device (Metal, CUDA) that is present; a missing device is
 # reported as skipped.
 #
 # Contracts: data copied to the device and back is unchanged; force steps on the device give the
@@ -7,7 +7,7 @@
 # the device run makes the same biological decisions as the CPU run and stays consistent.
 #
 # Only the backend-dispatched operations (step!, advance_positions!, copy_to_host!,
-# copy_to_device!, sync_grid!) are used, so the same code tests Metal and CUDA.
+# copy_to_device!, sync_grid!) are used, so the same test code covers both devices.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 

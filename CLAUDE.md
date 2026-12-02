@@ -35,7 +35,7 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 
 **Simulation loop** (`run_sim` and `step!`, src/main.jl; `initialise_sim`, src/initialise.jl; backend helpers (`resolve_device`, host/device transfers such as `copy_to_host!` / `copy_to_device!`, `copy_data_to_cpu_yn`), src/backend.jl; the backend-dispatched step operations `push_tethering_and_nascent_growth!`, src/backend.jl, `rescale_domain!` (with `domain_scale_factor`), src/domain.jl, and `advance_positions!`, src/forces.jl; `SimState`, src/types/SystemTypes.jl; backend types, src/types/BackendTypes.jl):
 1. Parse the JSON config into `AllParams` (src/types/ParamTypes.jl, via JSON3/StructTypes).
-2. `initialise_sim` precomputes the nascent-insertion lookup tables (`build_nascent_added_area_lookup`, `compute_nascent_incs`), initialises the system (random / specify_positions / from_checkpoint) and returns a `SimState`. The state holds the agents, the grid, the backend (`SimBackendCPU` / `SimBackendMetal` / `SimBackendCUDA`) and the `rng`.
+2. `initialise_sim` precomputes the nascent-insertion lookup tables (`build_nascent_added_area_lookup`, `compute_nascent_incs`), initialises the system (random / specify_positions / from_checkpoint) and returns a `SimState`. The state holds the agents, the grid, the backend (`SimBackendCPU` / `SimBackendGPU`) and the `rng`.
 3. `run_sim` calls `step!(state, params, t)` once per step and writes output every `vis_dt`. Device-specific work inside a step is dispatched on the backend type (`copy_to_host!`, `rescale_domain!`, `advance_positions!`, ...), not branched on a device string.
 4. Each step (`step!`):
    - Update the BAM and Lpt insertion subsystems (src/biology.jl).
@@ -60,11 +60,12 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 - Odd means OMP and even means LPS. The force code picks `mu_attr` using `id & 1`.
 - Inserting/nascent pairs are linked through `nascent_to_inserting_ixs` / `nascent_to_substrate_ixs`, which are excluded from each other's attraction-repulsion forces and instead feel `compute_inserting_substrate_force`.
 
-**Three backends**, chosen by `system.device`:
-- CPU: src/forces.jl, src/initialise.jl.
-- Metal: src/metal/.
-- CUDA: src/cuda/.
-- The GPU kernels (KernelAbstractions, Float32) mirror the CPU force and position-update logic almost line for line. A fix to force or neighbour-search logic usually has to be applied in all three. `copy_data_to_cpu_yn` decides when GPU data must be copied back for host-side biology or output.
+**Two backends**, chosen by `system.device` ("cpu", "metal" or "cuda"):
+- CPU (`SimBackendCPU`): src/forces.jl, src/initialise.jl.
+- GPU (`SimBackendGPU`): src/gpu/, one implementation shared by Metal and CUDA.
+  - The device is set only by the KernelAbstractions backend from `ka_backend(device)` (src/backend.jl). It builds the kernels, and `gpu_vector` (src/gpu/utils_gpu.jl) allocates the device arrays. Everything else reads the device from the array types: `AllDataGPU{FV, IV}` is parametric in them, and `synchronize_gpu` uses `get_backend`.
+  - Kernel and helper arguments are `AbstractVector{T}`. Kernels are compiled for the concrete device array types at launch, so don't write `MtlDeviceVector` / `CuDeviceVector`, and don't add per-device code paths beyond `ka_backend` and `gpu_vector`.
+- The GPU kernels (Float32) mirror the CPU force and position-update logic almost line for line. A fix to force or neighbour-search logic usually has to be applied to both. `copy_data_to_cpu_yn` decides when GPU data must be copied back for host-side biology or output.
 
 **Timing:** interval events (output, insertion attempts) use `is_interval_step(t, interval, dt)`, which counts whole steps. Don't compare floating-point times directly.
 
@@ -77,7 +78,7 @@ Tests check contracts that should survive refactors and changes to the force law
 **Tiers** (test/<tier>/):
 - `fast/`: pure functions, components against oracles, biology made deterministic by forcing rates to 0 or effectively infinity, `step!`, and short `run_sim`/sweep runs.
 - `slow/`: statistical rate checks, physical sanity checks (diffusion, relaxation, packing), a long run with an exact area balance, and plot smoke tests.
-- `gpu/`: CPU-vs-GPU agreement. Each backend runs only if its device is present (`Metal.functional()` / `CUDA.functional()`) and otherwise reports a skip. The GPU backends only support `init.method = "random"`.
+- `gpu/`: CPU-vs-GPU agreement. The tests run once per GPU device, only if that device is present (`Metal.functional()` / `CUDA.functional()`), and otherwise report a skip. Both devices run the same src/gpu/ code, so a Metal-only machine can't catch a CUDA-only failure. The GPU backend only supports `init.method = "random"`.
 
 **Helpers** (test/helpers/, loaded by `setup.jl`):
 - builders.jl: tests describe scenarios and never call agent, grid or flat constructors.
