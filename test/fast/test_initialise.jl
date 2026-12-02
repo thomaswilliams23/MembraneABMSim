@@ -1,4 +1,4 @@
-# System initialisation (src/initialise.jl, src/sim_state.jl): initialise_sim with the
+# System initialisation (src/initialise.jl): initialise_sim with the
 # "specify_positions" and "random" methods, equilibration and shrinkage. (Restarting from a
 # checkpoint is covered in test_integration.jl.)
 #

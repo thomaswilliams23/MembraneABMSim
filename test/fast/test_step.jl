@@ -1,4 +1,4 @@
-# One simulation step (src/main.jl, src/sim_state.jl): step!, initialise_sim
+# One simulation step (src/main.jl, src/sim_state.jl, src/initialise.jl): step!, initialise_sim
 #
 # Contracts: every step leaves the system consistent; agents are never lost and the membrane
 # never shrinks; a step's randomness comes only from the state's RNG (same seed, same result);

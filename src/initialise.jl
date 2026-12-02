@@ -2,6 +2,77 @@
 
 
 """
+    initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng(), clear_existing_output::Bool=false, suppress_prints::Bool=false) :: SimState
+
+Builds the nascent lookups and initialises the system on the device given by the params,
+returning a `SimState` ready for `step!`. Sets up the output directory but writes no state.
+"""
+function initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng(), clear_existing_output::Bool=false, suppress_prints::Bool=false)
+
+    #determine device to use
+    device = resolve_device(params; suppress_prints=suppress_prints)
+
+    #build nascent lookups for speed
+    nascent_added_area_lookup = build_nascent_added_area_lookup(params)
+    effective_rad_incs, ideal_dist_incs = compute_nascent_incs(params)
+
+    #initialise the system (device-specific)
+    if device == "cpu"
+        (
+            agents,
+            grid_size,
+            grid,
+            system_flat_cpu
+        ) = initialise_system_cpu(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendCPU()
+    elseif device == "metal"
+        (
+            non_force_position_kernel,
+            force_kernel,
+            agents,
+            grid_size,
+            grid,
+            system_flat_cpu,
+            all_data_metal,
+            grid_size_metal,
+            params_metal
+        ) = initialise_system_metal(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendMetal(force_kernel, non_force_position_kernel, all_data_metal, grid_size_metal, params_metal,
+                                  Float32.(effective_rad_incs), Float32.(ideal_dist_incs))
+    elseif device == "cuda"
+        (
+            non_force_position_kernel,
+            force_kernel,
+            agents,
+            grid_size,
+            grid,
+            system_flat_cpu,
+            all_data_CUDA,
+            grid_size_CUDA,
+            params_CUDA
+        ) = initialise_system_CUDA(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendCUDA(force_kernel, non_force_position_kernel, all_data_CUDA, grid_size_CUDA, params_CUDA,
+                                 Float32.(effective_rad_incs), Float32.(ideal_dist_incs))
+    end
+
+    return SimState(
+        agents,
+        grid_size,
+        grid,
+        system_flat_cpu,
+        backend,
+        nascent_added_area_lookup,
+        effective_rad_incs,
+        ideal_dist_incs,
+        true,   #only permit the membrane to grow if no holes are present - checked at every grid sync
+        0,
+        max_steps_between_grid_sync(params),
+        rng
+    )
+end
+
+
+"""
     initialise_system(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false)
 
 Initialises a simulation based on the parameter structure passed in. Depending on the initialisation
