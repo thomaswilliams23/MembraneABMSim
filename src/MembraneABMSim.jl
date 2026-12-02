@@ -44,6 +44,7 @@ module MembraneABMSim
     include("postprocessing/metrics.jl")
     include("postprocessing/vis_membrane.jl")
 
+    include("backend.jl")
     include("biology.jl")
     include("initialise.jl")
     include("file_io.jl")

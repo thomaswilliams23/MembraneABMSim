@@ -33,7 +33,7 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 
 ## Architecture
 
-**Simulation loop** (`run_sim` and `step!`, src/main.jl; `initialise_sim` and the per-backend step operations, src/sim_state.jl; `SimState`, src/types/SystemTypes.jl; backend types, src/types/BackendTypes.jl):
+**Simulation loop** (`run_sim` and `step!`, src/main.jl; `initialise_sim` and the per-backend step operations, src/sim_state.jl; backend helpers (`resolve_device`, host/device transfers such as `copy_to_host!` / `copy_to_device!`, `copy_data_to_cpu_yn`), src/backend.jl; `SimState`, src/types/SystemTypes.jl; backend types, src/types/BackendTypes.jl):
 1. Parse the JSON config into `AllParams` (src/types/ParamTypes.jl, via JSON3/StructTypes).
 2. `initialise_sim` precomputes the nascent-insertion lookup tables (`build_nascent_added_area_lookup`, `compute_nascent_incs`), initialises the system (random / specify_positions / from_checkpoint) and returns a `SimState`. The state holds the agents, the grid, the backend (`SimBackendCPU` / `SimBackendMetal` / `SimBackendCUDA`) and the `rng`.
 3. `run_sim` calls `step!(state, params, t)` once per step and writes output every `vis_dt`. Device-specific work inside a step is dispatched on the backend type (`copy_to_host!`, `apply_growth_and_nonforce!`, `advance_positions!`, ...), not branched on a device string.

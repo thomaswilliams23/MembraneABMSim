@@ -1,4 +1,4 @@
-# Step-counted timing (src/utils.jl): is_interval_step, copy_data_to_cpu_yn
+# Step-counted timing: is_interval_step (src/utils.jl), copy_data_to_cpu_yn (src/backend.jl)
 #
 # Contracts: an interval event fires once per interval, on whole steps, for awkward dt values
 # where floating-point time comparisons would drift; GPU data is copied back to the host
