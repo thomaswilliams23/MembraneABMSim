@@ -46,6 +46,7 @@ module MembraneABMSim
 
     include("backend.jl")
     include("biology.jl")
+    include("domain.jl")
     include("initialise.jl")
     include("file_io.jl")
     include("forces.jl")

@@ -41,7 +41,7 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
    - Update the BAM and Lpt insertion subsystems (src/biology.jl).
    - Rebuild the grid if the agent count changed (`sync_grid!`, src/update_grid.jl).
    - Update tethering and assembly, then grow the nascent agents (src/nascent.jl).
-   - Rescale the domain by the area those insertions added (src/update_grid.jl).
+   - Rescale the domain by the area those insertions added (src/domain.jl).
    - Apply diffusion and forces.
    - Write output every `vis_dt`.
 

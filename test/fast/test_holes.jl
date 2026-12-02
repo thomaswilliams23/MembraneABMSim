@@ -1,4 +1,4 @@
-# Hole detection and growth blocking (src/update_grid.jl): membrane_contains_hole,
+# Hole detection and growth blocking (src/domain.jl, src/update_grid.jl): membrane_contains_hole,
 # and the allow_membrane_growth decision made at each grid rebuild
 #
 # Contracts: membrane_contains_hole agrees with a brute-force largest-empty-disk search on

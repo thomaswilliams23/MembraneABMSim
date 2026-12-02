@@ -1,4 +1,4 @@
-# Domain growth (src/update_grid.jl): rescale_domain!, apply_scale_factor!, compute_added_area
+# Domain growth (src/domain.jl, src/nascent.jl): rescale_domain!, apply_scale_factor!, compute_added_area
 #
 # Contracts: rescaling is a uniform dilation of the membrane that keeps tethers intact; over one
 # complete insertion the domain grows by exactly the new agent's area divided by the density;
