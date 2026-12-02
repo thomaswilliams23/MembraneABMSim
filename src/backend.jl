@@ -95,6 +95,39 @@ push_nascent_promotion!(state::SimState{<:SimBackendMetal}) =
 push_nascent_promotion!(state::SimState{<:SimBackendCUDA}) =
     update_nascent_promotion_CUDA!(state.backend.all_data, state.flat, state.grid_size)
 
+"""
+    push_tethering_and_nascent_growth!(state::SimState, newly_tethered_sorted_ixs::Vector{Int})
+
+Mirrors this step's new tethers and nascent growth onto the device (no-op on CPU, where
+`update_tethering_and_assembly!` and `update_nascent_agents!` already wrote to `state.flat`).
+Skips the kernel launch when there are no new tethers and no nascent agents.
+"""
+push_tethering_and_nascent_growth!(state::SimState{SimBackendCPU}, newly_tethered_sorted_ixs::Vector{Int}) = nothing
+function push_tethering_and_nascent_growth!(state::SimState{<:SimBackendMetal}, newly_tethered_sorted_ixs::Vector{Int})
+    _nothing_to_push(state, newly_tethered_sorted_ixs) && return
+    b = state.backend
+    if !isempty(newly_tethered_sorted_ixs)
+        update_newly_tethered_sorted_ixs_metal!(b.all_data, newly_tethered_sorted_ixs)
+    end
+    update_tethers_and_nascent_metal!(b.tether_and_nascent_kernel, b.all_data, b.grid_size_dev,
+                                      b.effective_rad_incs, b.ideal_dist_incs, newly_tethered_sorted_ixs)
+end
+function push_tethering_and_nascent_growth!(state::SimState{<:SimBackendCUDA}, newly_tethered_sorted_ixs::Vector{Int})
+    _nothing_to_push(state, newly_tethered_sorted_ixs) && return
+    b = state.backend
+    if !isempty(newly_tethered_sorted_ixs)
+        update_newly_tethered_sorted_ixs_CUDA!(b.all_data, newly_tethered_sorted_ixs)
+    end
+    update_tethers_and_nascent_CUDA!(b.tether_and_nascent_kernel, b.all_data, b.grid_size_dev,
+                                     b.effective_rad_incs, b.ideal_dist_incs, newly_tethered_sorted_ixs)
+end
+
+#no new tethers and no nascent agents to grow
+_nothing_to_push(state::SimState, newly_tethered_sorted_ixs::Vector{Int}) =
+    isempty(newly_tethered_sorted_ixs) &&
+    isempty(state.agents.nascent.nascent_OMP) &&
+    isempty(state.agents.nascent.nascent_LPS)
+
 
 """
     copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)

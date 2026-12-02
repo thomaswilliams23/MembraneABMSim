@@ -7,7 +7,8 @@ structures necessary for running the simulation with a GPU.
 function initialise_system_CUDA(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #build the kernels
-    non_force_position_kernel = _non_force_position_kernel_CUDA!(CUDABackend())
+    tether_and_nascent_kernel = _tether_and_nascent_kernel_CUDA!(CUDABackend())
+    rescale_kernel = _rescale_kernel_CUDA!(CUDABackend())
     force_kernel = _force_kernel_CUDA!(CUDABackend())
 
     # set up output directory structure
@@ -33,7 +34,7 @@ function initialise_system_CUDA(params::AllParams; clear_existing_output::Bool=f
     end
 
     # return the initialised model
-    return (non_force_position_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, params_CUDA)
+    return (tether_and_nascent_kernel, rescale_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, params_CUDA)
 end
 
 

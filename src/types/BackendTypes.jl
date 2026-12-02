@@ -17,9 +17,10 @@ struct SimBackendCPU <: AbstractSimBackend end
 
 Metal GPU backend: the compiled kernels, the device-side data, and Float32 copies of the nascent increments.
 """
-struct SimBackendMetal{FK, NK} <: AbstractSimBackend
+struct SimBackendMetal{FK, TK, RK} <: AbstractSimBackend
     force_kernel::FK
-    non_force_position_kernel::NK
+    tether_and_nascent_kernel::TK
+    rescale_kernel::RK
     all_data::AllDataMetal
     grid_size_dev::GridSizeMetal
     params_dev::ParamsMetal
@@ -32,9 +33,10 @@ end
 
 CUDA GPU backend: the compiled kernels, the device-side data, and Float32 copies of the nascent increments.
 """
-struct SimBackendCUDA{FK, NK} <: AbstractSimBackend
+struct SimBackendCUDA{FK, TK, RK} <: AbstractSimBackend
     force_kernel::FK
-    non_force_position_kernel::NK
+    tether_and_nascent_kernel::TK
+    rescale_kernel::RK
     all_data::AllDataCUDA
     grid_size_dev::GridSizeCUDA
     params_dev::ParamsCUDA

@@ -69,8 +69,8 @@ end
 Advances the simulation by one time step, ending at time `t`:
 1. update the BAM and Lpt insertion subsystems,
 2. rebuild the grid if agents were added, and pass nascent promotions to the device,
-3. update tethering and assembly, then grow the nascent agents,
-4. rescale the domain by the area added, and (on a GPU) pass the tethering and nascent growth to the device,
+3. update tethering and assembly, then grow the nascent agents (and pass both to the device),
+4. rescale the domain by the area added,
 5. rebuild the grid if it has been too long since the last rebuild,
 6. apply diffusion and resolve forces.
 """
@@ -100,12 +100,11 @@ function step!(state::SimState, params::AllParams, t::Float64)
     #update any nascent agents
     update_nascent_agents!(state.agents, state.flat, state.effective_rad_incs, state.ideal_dist_incs)
 
-    #grow the domain by the area this step's insertions added (no growth while a hole is present)
-    scale_factor = domain_scale_factor(state, params, t)
+    #on a GPU, mirror the new tethers and nascent growth onto the device (no-op on the CPU)
+    push_tethering_and_nascent_growth!(state, newly_tethered_sorted_ixs)
 
-    #apply tethering, nascent growth and rescaling to the positions the force step reads
-    #(on a GPU these reach the device together, in one kernel launch)
-    apply_non_force_updates!(state, newly_tethered_sorted_ixs, scale_factor)
+    #grow the domain by the area this step's insertions added (no growth while a hole is present)
+    rescale_domain!(state, domain_scale_factor(state, params, t))
 
     #if it has been too long since last grid sync, rebuild grid and flat data structures
     if state.steps_since_grid_sync >= state.max_steps_between_grid_sync
@@ -118,56 +117,6 @@ function step!(state::SimState, params::AllParams, t::Float64)
     advance_positions!(state, params, t)
 
     return state
-end
-
-
-"""
-    apply_non_force_updates!(state::SimState, newly_tethered_sorted_ixs::Vector{Int}, scale_factor::Float64)
-
-Applies this step's non-force updates (new tethers, nascent growth and domain rescaling by
-`scale_factor`, from `domain_scale_factor`) to the positions the force step will read.
-
-On the CPU, `update_tethering_and_assembly!` and `update_nascent_agents!` have already written
-to `state.flat`, so this only rescales (when `scale_factor != 1`). On a GPU, the device arrays
-receive all three updates in one fused kernel launch, so this runs every step, even when the
-domain isn't growing.
-"""
-function apply_non_force_updates!(state::SimState{SimBackendCPU}, newly_tethered_sorted_ixs::Vector{Int}, scale_factor::Float64)
-    if scale_factor != 1.0
-        apply_scale_factor!(state.agents, state.flat, state.grid_size, scale_factor)
-    end
-end
-function apply_non_force_updates!(state::SimState{<:SimBackendMetal}, newly_tethered_sorted_ixs::Vector{Int}, scale_factor::Float64)
-    b = state.backend
-    if !isempty(newly_tethered_sorted_ixs)
-        update_newly_tethered_sorted_ixs_metal!(b.all_data, newly_tethered_sorted_ixs)
-    end
-    compute_non_force_position_changes_metal!(
-        b.non_force_position_kernel,
-        b.all_data,
-        state.grid_size,
-        b.grid_size_dev,
-        b.effective_rad_incs,
-        b.ideal_dist_incs,
-        newly_tethered_sorted_ixs,
-        scale_factor
-    )
-end
-function apply_non_force_updates!(state::SimState{<:SimBackendCUDA}, newly_tethered_sorted_ixs::Vector{Int}, scale_factor::Float64)
-    b = state.backend
-    if !isempty(newly_tethered_sorted_ixs)
-        update_newly_tethered_sorted_ixs_CUDA!(b.all_data, newly_tethered_sorted_ixs)
-    end
-    compute_non_force_position_changes_CUDA!(
-        b.non_force_position_kernel,
-        b.all_data,
-        state.grid_size,
-        b.grid_size_dev,
-        b.effective_rad_incs,
-        b.ideal_dist_incs,
-        newly_tethered_sorted_ixs,
-        scale_factor
-    )
 end
 
 

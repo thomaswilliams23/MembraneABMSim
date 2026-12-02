@@ -7,7 +7,8 @@ structures necessary for running the simulation with a GPU.
 function initialise_system_metal(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #build the kernels
-    non_force_position_kernel = _non_force_position_kernel_metal!(MetalBackend())
+    tether_and_nascent_kernel = _tether_and_nascent_kernel_metal!(MetalBackend())
+    rescale_kernel = _rescale_kernel_metal!(MetalBackend())
     force_kernel = _force_kernel_metal!(MetalBackend())
 
     # set up output directory structure
@@ -33,7 +34,7 @@ function initialise_system_metal(params::AllParams; clear_existing_output::Bool=
     end
 
     # return the initialised model
-    return (non_force_position_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_metal, grid_size_metal, params_metal)
+    return (tether_and_nascent_kernel, rescale_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_metal, grid_size_metal, params_metal)
 end
 
 

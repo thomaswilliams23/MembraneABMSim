@@ -1,4 +1,22 @@
 """
+    rescale_domain!(state::SimState, scale_factor::Float64)
+
+Scales the domain dimensions by `scale_factor` (from `domain_scale_factor`) and dilates all agent
+positions with them, preserving tether vectors. Nothing happens when `scale_factor == 1`. On a GPU
+the dilation runs on the device (`rescale_domain_metal!` / `rescale_domain_CUDA!`).
+"""
+function rescale_domain!(state::SimState{SimBackendCPU}, scale_factor::Float64)
+    if scale_factor != 1.0
+        apply_scale_factor!(state.agents, state.flat, state.grid_size, scale_factor)
+    end
+end
+rescale_domain!(state::SimState{<:SimBackendMetal}, scale_factor::Float64) =
+    rescale_domain_metal!(state.backend.rescale_kernel, state.backend.all_data, state.grid_size, state.backend.grid_size_dev, scale_factor)
+rescale_domain!(state::SimState{<:SimBackendCUDA}, scale_factor::Float64) =
+    rescale_domain_CUDA!(state.backend.rescale_kernel, state.backend.all_data, state.grid_size, state.backend.grid_size_dev, scale_factor)
+
+
+"""
     domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: Float64
 
 Returns the factor by which to scale each domain dimension this time step so that the membrane
