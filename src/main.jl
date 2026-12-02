@@ -102,7 +102,7 @@ function step!(state::SimState, params::AllParams, t::Float64)
     update_nascent_agents!(state.agents, state.flat, state.effective_rad_incs, state.ideal_dist_incs)
 
     #adjust membrane area if allowed - note that GPU kernels need to be called regardless, as they also update nascent agents and tethering states
-    apply_growth_and_nonforce!(state, params, t, newly_tethered_agent_ixs)
+    update_domain!(state, params, t, newly_tethered_agent_ixs)
 
     #if it has been too long since last grid sync, rebuild grid and flat data structures
     if state.steps_since_grid_sync >= state.max_steps_between_grid_sync

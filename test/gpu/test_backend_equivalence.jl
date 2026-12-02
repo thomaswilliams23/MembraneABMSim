@@ -1,4 +1,4 @@
-# GPU backends (src/metal/, src/cuda/, src/sim_state.jl) against the CPU and the brute-force
+# GPU backends (src/metal/, src/cuda/, src/backend.jl) against the CPU and the brute-force
 # oracle. Every testset runs once per backend whose device is present; a missing device is
 # reported as skipped.
 #
