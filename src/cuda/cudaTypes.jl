@@ -71,5 +71,5 @@ mutable struct AllDataCUDA
     start_agents_in_cell::CuArray{Int, 1, CUDA.DeviceMemory}
 
     #additional field for efficient updating when tethers form
-    newly_tethered_agent_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
+    newly_tethered_sorted_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
 end

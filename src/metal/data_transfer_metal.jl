@@ -25,25 +25,25 @@ end
 
 
 """
-    update_newly_tethered_agent_ixs_metal!(all_data_metal::AllDataMetal, newly_tethered_agent_ixs::Vector{Int})
+    update_newly_tethered_sorted_ixs_metal!(all_data_metal::AllDataMetal, newly_tethered_sorted_ixs::Vector{Int})
 
-In the case where agents have just become tethered, copy across their indices to the GPU.
+In the case where agents have just become tethered, copy across their sorted indices to the GPU.
 """
-function update_newly_tethered_agent_ixs_metal!(all_data_metal::AllDataMetal, newly_tethered_agent_ixs::Vector{Int})
+function update_newly_tethered_sorted_ixs_metal!(all_data_metal::AllDataMetal, newly_tethered_sorted_ixs::Vector{Int})
 
     #check that no GPU processes are ongoing
     KernelAbstractions.synchronize(MetalBackend())
 
     #handle resizing
-    curr_capacity = length(all_data_metal.newly_tethered_agent_ixs)
-    if length(newly_tethered_agent_ixs)>curr_capacity
+    curr_capacity = length(all_data_metal.newly_tethered_sorted_ixs)
+    if length(newly_tethered_sorted_ixs)>curr_capacity
         size_increase_ratio = 1.25
-        new_vec_size = ceil(Int, size_increase_ratio*length(newly_tethered_agent_ixs))
-        all_data_metal.newly_tethered_agent_ixs = resize_metal(all_data_metal.newly_tethered_agent_ixs, curr_capacity, new_vec_size)
+        new_vec_size = ceil(Int, size_increase_ratio*length(newly_tethered_sorted_ixs))
+        all_data_metal.newly_tethered_sorted_ixs = resize_metal(all_data_metal.newly_tethered_sorted_ixs, curr_capacity, new_vec_size)
     end
 
     #copy across
-    copyto!(all_data_metal.newly_tethered_agent_ixs, newly_tethered_agent_ixs)
+    copyto!(all_data_metal.newly_tethered_sorted_ixs, newly_tethered_sorted_ixs)
 
 end
 

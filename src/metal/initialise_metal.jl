@@ -267,7 +267,7 @@ function initialise_GPU_metal_data(grid_size::GridSize, params::AllParams)
     num_agents_in_cell = MtlVector{Int, Metal.PrivateStorage}(undef, grid_size.tot_num_cells)
     start_agents_in_cell = MtlVector{Int, Metal.PrivateStorage}(undef, grid_size.tot_num_cells)
 
-    newly_tethered_agent_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, newly_tethered_buffer_size)
+    newly_tethered_sorted_ixs = MtlVector{Int, Metal.PrivateStorage}(undef, newly_tethered_buffer_size)
 
     #package together
     all_data_metal = AllDataMetal(
@@ -285,7 +285,7 @@ function initialise_GPU_metal_data(grid_size::GridSize, params::AllParams)
         agent_cell_z_ixs,
         num_agents_in_cell,
         start_agents_in_cell,
-        newly_tethered_agent_ixs
+        newly_tethered_sorted_ixs
     )
 
     return all_data_metal

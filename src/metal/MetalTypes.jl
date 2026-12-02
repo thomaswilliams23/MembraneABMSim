@@ -71,6 +71,6 @@ mutable struct AllDataMetal
     start_agents_in_cell::MtlVector{Int, Metal.PrivateStorage}
 
     #additional field for efficient updating when tethers form
-    newly_tethered_agent_ixs::MtlVector{Int, Metal.PrivateStorage}
+    newly_tethered_sorted_ixs::MtlVector{Int, Metal.PrivateStorage}
 end
 

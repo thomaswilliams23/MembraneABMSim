@@ -269,7 +269,7 @@ function initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
     num_agents_in_cell = CuArray{Int, 1, CUDA.DeviceMemory}(undef, grid_size.tot_num_cells)
     start_agents_in_cell = CuArray{Int, 1, CUDA.DeviceMemory}(undef, grid_size.tot_num_cells)
 
-    newly_tethered_agent_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, newly_tethered_buffer_size)
+    newly_tethered_sorted_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, newly_tethered_buffer_size)
 
     #package together
     all_data_CUDA = AllDataCUDA(
@@ -287,7 +287,7 @@ function initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
         agent_cell_z_ixs,
         num_agents_in_cell,
         start_agents_in_cell,
-        newly_tethered_agent_ixs
+        newly_tethered_sorted_ixs
     )
 
     return all_data_CUDA

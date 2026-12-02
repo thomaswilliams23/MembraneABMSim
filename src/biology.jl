@@ -545,13 +545,13 @@ end
     update_tethering_and_assembly!(agents::AllAgents, system_flat_cpu::AllAgentsFlat, params::AllParams)
 
 Iterates through all agents which can be tethered or assembled but haven't been already and checks
-for new tether formation or assembly.
+for new tether formation or assembly. Returns the sorted indices of the agents that became tethered.
 """
 function update_tethering_and_assembly!(agents::AllAgents, system_flat_cpu::AllAgentsFlat, params::AllParams; rng::AbstractRNG=Random.default_rng())
 
 
     #output initialisation
-    newly_tethered_agent_ixs = Int[]
+    newly_tethered_sorted_ixs = Int[]
 
     #transition probabilities
     pr_OmpA_tether = 1 - exp(-params.OmpA.tether_rate * params.system.dt)
@@ -566,7 +566,7 @@ function update_tethering_and_assembly!(agents::AllAgents, system_flat_cpu::AllA
                 OmpA.tether_point = OmpA.position
                 #remember this (sorted) ix
                 sorted_ix = system_flat_cpu.agent_ix_to_sorted_ix[OmpA.index]
-                push!(newly_tethered_agent_ixs, sorted_ix)
+                push!(newly_tethered_sorted_ixs, sorted_ix)
                 #recompute identifier
                 sorted_ix = system_flat_cpu.agent_ix_to_sorted_ix[OmpA.index]
                 system_flat_cpu.identifiers[sorted_ix] = make_identifier(;
@@ -601,7 +601,7 @@ function update_tethering_and_assembly!(agents::AllAgents, system_flat_cpu::AllA
                 LptD.tether_point = LptD.position
                 #remember this (sorted) ix
                 sorted_ix = system_flat_cpu.agent_ix_to_sorted_ix[LptD.index]
-                push!(newly_tethered_agent_ixs, sorted_ix)
+                push!(newly_tethered_sorted_ixs, sorted_ix)
                 #recompute identifier
                 sorted_ix = system_flat_cpu.agent_ix_to_sorted_ix[LptD.index]
                 system_flat_cpu.identifiers[sorted_ix] = make_identifier(;
@@ -618,5 +618,5 @@ function update_tethering_and_assembly!(agents::AllAgents, system_flat_cpu::AllA
         end
     end
 
-    return newly_tethered_agent_ixs
+    return newly_tethered_sorted_ixs
 end

@@ -95,14 +95,14 @@ function step!(state::SimState, params::AllParams, t::Float64)
     end
 
     #check for any new tethering or assembly, and pass to gpu
-    newly_tethered_agent_ixs = update_tethering_and_assembly!(state.agents, state.flat, params; rng=state.rng)
-    push_newly_tethered!(state, newly_tethered_agent_ixs)
+    newly_tethered_sorted_ixs = update_tethering_and_assembly!(state.agents, state.flat, params; rng=state.rng)
+    push_newly_tethered!(state, newly_tethered_sorted_ixs)
 
     #update any nascent agents
     update_nascent_agents!(state.agents, state.flat, state.effective_rad_incs, state.ideal_dist_incs)
 
     #adjust membrane area if allowed - note that GPU kernels need to be called regardless, as they also update nascent agents and tethering states
-    update_domain!(state, params, t, newly_tethered_agent_ixs)
+    update_domain!(state, params, t, newly_tethered_sorted_ixs)
 
     #if it has been too long since last grid sync, rebuild grid and flat data structures
     if state.steps_since_grid_sync >= state.max_steps_between_grid_sync

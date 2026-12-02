@@ -3,7 +3,7 @@
                                               grid_size::GridSize, grid_size_metal::GridSizeMetal,
                                               effective_rad_incs_metal::SVector{7, Float32},
                                               ideal_dist_incs_metal::SVector{7, Float32},
-                                              newly_tethered_agent_ixs::Vector{Int},
+                                              newly_tethered_sorted_ixs::Vector{Int},
                                               scale_factor::Float64)
 
 Applies non-force-driven changes to agent positions using a Metal GPU kernel. Specifically, this handles:
@@ -19,7 +19,7 @@ function compute_non_force_position_changes_metal!(
     grid_size_metal::GridSizeMetal,
     effective_rad_incs_metal::SVector{7, Float32},
     ideal_dist_incs_metal::SVector{7, Float32},
-    newly_tethered_agent_ixs::Vector{Int},
+    newly_tethered_sorted_ixs::Vector{Int},
     scale_factor::Float64
     )
 
@@ -40,7 +40,7 @@ function compute_non_force_position_changes_metal!(
     # - formation of new tethers (already done on CPU)
     # - updating nascent-inserting ideal distances (already done on CPU)
     # - updating effective radii of nascent agents (already done on CPU)
-    num_newly_tethered = length(newly_tethered_agent_ixs)
+    num_newly_tethered = length(newly_tethered_sorted_ixs)
     non_force_position_kernel(
         all_data_metal.positions,
         all_data_metal.next_positions,
@@ -49,7 +49,7 @@ function compute_non_force_position_changes_metal!(
         all_data_metal.tether_points,
         all_data_metal.agg_dist_since_grid_sync,
         all_data_metal.substrate_inserting_ideal_dists,
-        all_data_metal.newly_tethered_agent_ixs,
+        all_data_metal.newly_tethered_sorted_ixs,
         grid_size_metal.dims,
         effective_rad_incs_metal,
         ideal_dist_incs_metal,
@@ -76,7 +76,7 @@ end
         tether_points::MtlDeviceVector{Float32},
         agg_dist_since_grid_sync::MtlDeviceVector{Float32},
         substrate_inserting_ideal_dists::MtlDeviceVector{Float32},
-        newly_tethered_agent_ixs::MtlDeviceVector{Int},
+        newly_tethered_sorted_ixs::MtlDeviceVector{Int},
         dims::SVector{2, Float32},
         effective_rad_incs::SVector{7, Float32},
         ideal_dist_incs::SVector{7, Float32},
@@ -94,7 +94,7 @@ Metal GPU kernel for computing non-force position changes.
     tether_points::MtlDeviceVector{Float32},
     agg_dist_since_grid_sync::MtlDeviceVector{Float32},
     substrate_inserting_ideal_dists::MtlDeviceVector{Float32},
-    newly_tethered_agent_ixs::MtlDeviceVector{Int},
+    newly_tethered_sorted_ixs::MtlDeviceVector{Int},
     dims::SVector{2, Float32},
     effective_rad_incs::SVector{7, Float32},
     ideal_dist_incs::SVector{7, Float32},
@@ -115,7 +115,7 @@ Metal GPU kernel for computing non-force position changes.
     # if this agent just became tethered, set its tether position
     if num_newly_tethered>0
         for i in 1:num_newly_tethered
-            if newly_tethered_agent_ixs[i]==sorted_ix
+            if newly_tethered_sorted_ixs[i]==sorted_ix
                 # remember this agent is now tethered
                 is_tethered = 1
                 # set tether position to current position
