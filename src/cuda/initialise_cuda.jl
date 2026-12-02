@@ -306,7 +306,8 @@ function initialise_CPU_CUDA_data(grid_size::GridSize, params::AllParams)
         Float32.(grid_size.dims),
         grid_size.num_cells,
         grid_size.tot_num_cells,
-        grid_size.num_agents
+        grid_size.num_agents,
+        1.0     #no scaling owed to the device positions yet
     )
 
     #build the params CUDA struct (flat, hence passable to GPU)

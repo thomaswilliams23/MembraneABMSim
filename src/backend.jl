@@ -131,3 +131,23 @@ function copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, 
     return is_interval_step(t_next, params.insertion.attempt_dt, dt) &&
            any(BamA -> BamA.insertion_state == "stalled", BamA_agents)
 end
+
+
+"""
+    float32_scale_factor(scale_residual::Float64, scale_factor::Float64) :: Tuple{Float32, Float64}
+
+Converts this step's domain scale factor to Float32 for a GPU kernel, carrying rounding error
+between steps. Per-step growth factors are often within Float32 precision of 1 (they can even
+round to exactly 1), so converting each one independently loses growth on the device. Instead,
+`scale_residual` (the scaling owed from earlier steps, starting at 1.0) is folded in before
+rounding, and whatever the rounding drops is returned as the new residual. The product of the
+returned Float32 factors then tracks the product of the Float64 factors to within one Float32
+rounding, however many steps are taken.
+
+Returns `(scale_factor_f32, new_scale_residual)`.
+"""
+function float32_scale_factor(scale_residual::Float64, scale_factor::Float64)
+    target_scale_factor = scale_residual * scale_factor
+    scale_factor_f32 = Float32(target_scale_factor)
+    return (scale_factor_f32, target_scale_factor / Float64(scale_factor_f32))
+end

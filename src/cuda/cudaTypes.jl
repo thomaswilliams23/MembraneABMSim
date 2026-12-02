@@ -32,12 +32,15 @@ end
     GridSizeCUDA
 
 Mutable struct holding grid size and agent count information for GPU computations. Lives on CPU and updates every timestep.
+`scale_residual` is the domain scaling not yet applied to the device positions because of Float32 rounding
+(see `float32_scale_factor`); it starts at 1.0.
 """
 mutable struct GridSizeCUDA
     dims::SVector{2, Float32}
     num_cells::SVector{2, Int}
     tot_num_cells::Int
     num_agents::Int
+    scale_residual::Float64
 end
 
 

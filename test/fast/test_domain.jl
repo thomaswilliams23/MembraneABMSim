@@ -1,4 +1,5 @@
-# Domain growth (src/domain.jl, src/nascent.jl): domain_scale_factor, apply_scale_factor!, compute_added_area
+# Domain growth (src/domain.jl, src/nascent.jl): domain_scale_factor, apply_scale_factor!, compute_added_area,
+# float32_scale_factor (src/backend.jl)
 #
 # Contracts: rescaling is a uniform dilation of the membrane that keeps tethers intact; over one
 # complete insertion the domain grows by exactly the new agent's area divided by the density;
@@ -70,5 +71,28 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
             area(state) - area0
         end
         @test grown[1] ≈ 2 * grown[2] rtol=1e-6
+    end
+
+    @testset "Float32 scale factors given to a GPU track the Float64 growth" begin
+        # per-step factors straddling Float32 precision near 1 (eps(Float32)/2 ≈ 6e-8), including
+        # factors that round to exactly 1 on their own, as in a default run
+        rng = Xoshiro(3)
+        factors = [1.0 + 10.0^(-9 + 3 * rand(rng)) for _ in 1:100_000]
+        @test any(s -> Float32(s) == 1.0f0, factors)
+
+        residual, prod_f32, prod_f64 = 1.0, 1.0, 1.0
+        worst = 0.0
+        for s in factors
+            f32, residual = M.float32_scale_factor(residual, s)
+            prod_f32 *= Float64(f32)
+            prod_f64 *= s
+            worst = max(worst, abs(prod_f32 / prod_f64 - 1))
+        end
+        # the device's total scaling stays within one Float32 rounding of the host's at every step
+        @test worst <= eps(Float32)
+        # and what it still owes is exactly the residual
+        @test prod_f32 * residual ≈ prod_f64 rtol=1e-12
+        # with no growth, nothing changes
+        @test M.float32_scale_factor(1.0, 1.0) == (1.0f0, 1.0)
     end
 end

@@ -32,12 +32,9 @@ function compute_non_force_position_changes_CUDA!(
     #update positions field on GPU
     copyto!(all_data_CUDA.positions, all_data_CUDA.next_positions[1:2*grid_size_CUDA.num_agents])
 
-    #the kernel works in Float32
-    #TODO: if scale_factor is within Float32 precision of 1 (added area / domain area below ~1e-7), this
-    # rounds to 1.0f0, so the kernel skips rescaling the device positions while grid_size.dims (below)
-    # still grows by the Float64 factor. Check whether this happens for typical parameters, and whether
-    # host and device dims then drift apart until the next grid sync.
-    scale_factor_CUDA = Float32(scale_factor)
+    #the kernel works in Float32, which can't represent small per-step growth factors exactly, so carry
+    #the rounding error into later steps (see float32_scale_factor)
+    scale_factor_CUDA, grid_size_CUDA.scale_residual = float32_scale_factor(grid_size_CUDA.scale_residual, scale_factor)
 
 
     #now, call the kernel on all agents (GPU)
@@ -64,9 +61,9 @@ function compute_non_force_position_changes_CUDA!(
         ndrange=grid_size_CUDA.num_agents
     )
 
-    #change dims etc HERE (not before kernel call)
+    #change dims etc HERE (not before kernel call); the device dims follow the host dims directly
     grid_size.dims *= scale_factor
-    grid_size_CUDA.dims *= scale_factor_CUDA
+    grid_size_CUDA.dims = Float32.(grid_size.dims)
 
 end
 
