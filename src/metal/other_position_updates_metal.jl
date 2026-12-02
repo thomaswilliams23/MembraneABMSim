@@ -1,31 +1,26 @@
 """
-    compute_non_force_position_changes!(non_force_position_kernel, agents::AllAgents, all_data_metal::AllDataMetal,
-                                       grid_size::GridSize, grid_size_metal::GridSizeMetal,
-                                       effective_rad_incs_metal::SVector{7, Float32},
-                                       ideal_dist_incs_metal::SVector{7, Float32},
-                                       nascent_added_area_lookup::NascentAddedAreaLookup,
-                                       newly_tethered_agent_ixs::Vector{Int},
-                                       params::AllParams, t::Float64)
+    compute_non_force_position_changes_metal!(non_force_position_kernel, all_data_metal::AllDataMetal,
+                                              grid_size::GridSize, grid_size_metal::GridSizeMetal,
+                                              effective_rad_incs_metal::SVector{7, Float32},
+                                              ideal_dist_incs_metal::SVector{7, Float32},
+                                              newly_tethered_agent_ixs::Vector{Int},
+                                              scale_factor::Float64)
 
 Applies non-force-driven changes to agent positions using a Metal GPU kernel. Specifically, this handles:
- - rescaling of positions due to domain size change
+ - rescaling of positions due to domain size change, by `scale_factor` (from `domain_scale_factor`)
  - formation of new tethers
  - updating nascent-inserting ideal distances
  - updating effective radii of nascent agents
 """
 function compute_non_force_position_changes_metal!(
     non_force_position_kernel,
-    agents::AllAgents,
     all_data_metal::AllDataMetal,
     grid_size::GridSize,
     grid_size_metal::GridSizeMetal,
     effective_rad_incs_metal::SVector{7, Float32},
     ideal_dist_incs_metal::SVector{7, Float32},
-    nascent_added_area_lookup::NascentAddedAreaLookup,
     newly_tethered_agent_ixs::Vector{Int},
-    params::AllParams,
-    t::Float64;
-    allow_membrane_growth::Bool=true
+    scale_factor::Float64
     )
 
 
@@ -35,17 +30,12 @@ function compute_non_force_position_changes_metal!(
     #update positions field on GPU
     copyto!(all_data_metal.positions, all_data_metal.next_positions[1:2*grid_size_metal.num_agents])
 
-    #first, compute the rescaling factor (if membrane growth allowed)
-    if allow_membrane_growth
-        added_area_this_timestep = compute_added_area(agents, params, nascent_added_area_lookup, t)
-        prev_area = prod(grid_size.dims)
-        scaled_added_area = added_area_this_timestep/params.system.density
-        scale_factor = sqrt((prev_area + scaled_added_area)/prev_area)
-        scale_factor_metal = Float32(scale_factor)
-    else
-        scale_factor = 1.0
-        scale_factor_metal = 1.0f0
-    end
+    #the kernel works in Float32
+    #TODO: if scale_factor is within Float32 precision of 1 (added area / domain area below ~1e-7), this
+    # rounds to 1.0f0, so the kernel skips rescaling the device positions while grid_size.dims (below)
+    # still grows by the Float64 factor. Check whether this happens for typical parameters, and whether
+    # host and device dims then drift apart until the next grid sync.
+    scale_factor_metal = Float32(scale_factor)
 
     #now, call the kernel on all agents (GPU)
     #this has to account for

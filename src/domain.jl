@@ -5,74 +5,68 @@ Rescales the domain for the area added by insertions (if growth is allowed). On 
 applies the other non-force position updates (tethering, nascent sizes), so it runs every step.
 """
 function update_domain!(state::SimState{SimBackendCPU}, params::AllParams, t::Float64, newly_tethered_agent_ixs::Vector{Int})
-    if state.allow_membrane_growth
-        rescale_domain!(state.agents, state.flat, state.grid_size, params, state.nascent_added_area_lookup, t)
+    scale_factor = domain_scale_factor(state, params, t)
+    if scale_factor != 1.0
+        apply_scale_factor!(state.agents, state.flat, state.grid_size, scale_factor)
     end
 end
 function update_domain!(state::SimState{<:SimBackendMetal}, params::AllParams, t::Float64, newly_tethered_agent_ixs::Vector{Int})
     b = state.backend
     compute_non_force_position_changes_metal!(
         b.non_force_position_kernel,
-        state.agents,
         b.all_data,
         state.grid_size,
         b.grid_size_dev,
         b.effective_rad_incs,
         b.ideal_dist_incs,
-        state.nascent_added_area_lookup,
         newly_tethered_agent_ixs,
-        params,
-        t,
-        allow_membrane_growth=state.allow_membrane_growth
+        domain_scale_factor(state, params, t)
     )
 end
 function update_domain!(state::SimState{<:SimBackendCUDA}, params::AllParams, t::Float64, newly_tethered_agent_ixs::Vector{Int})
     b = state.backend
     compute_non_force_position_changes_CUDA!(
         b.non_force_position_kernel,
-        state.agents,
         b.all_data,
         state.grid_size,
         b.grid_size_dev,
         b.effective_rad_incs,
         b.ideal_dist_incs,
-        state.nascent_added_area_lookup,
         newly_tethered_agent_ixs,
-        params,
-        t,
-        allow_membrane_growth=state.allow_membrane_growth
+        domain_scale_factor(state, params, t)
     )
 end
 
 
 """
-    rescale_domain!(agents::AllAgents, system_flat::AllAgentsFlat, grid_size::GridSize, params::AllParams, 
-                    nascent_added_area_lookup::NascentAddedAreaLookup, t::Float64)
+    domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: Float64
 
-Computes the total amount of area added this time step (as density * total increase in exposed 
-nascent object area this time step). Computation of this is trivial with the aid of lookup tables
-for nascent added area over the duration of insertion. Once calculated, rescales the grid (membrane) 
-dimensions to add that amount of area, and dilates the position of all agents proportionally.
+Returns the factor by which to scale each domain dimension this time step so that the membrane
+gains the area added by insertions (density * total increase in exposed nascent object area,
+read from the nascent added-area lookup tables). Returns exactly 1.0 if membrane growth is
+currently blocked (a hole is present) or no area was added. Only computes the factor; applying
+it is backend-specific.
 """
-function rescale_domain!(agents::AllAgents, system_flat::AllAgentsFlat, grid_size::GridSize, params::AllParams, 
-                         nascent_added_area_lookup::NascentAddedAreaLookup, t::Float64)
+function domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: Float64
 
-    #compute total added area this timestep
-    added_area_this_timestep = compute_added_area(agents, params, nascent_added_area_lookup, t)
-
-    #return early if no area added
-    added_area_err = 1e-20
-    if added_area_this_timestep<added_area_err
-        return
+    #no growth while a hole is present
+    if !state.allow_membrane_growth
+        return 1.0
     end
 
-    #compute scale factor
-    prev_area = prod(grid_size.dims)
-    scaled_added_area = added_area_this_timestep/params.system.density
-    scale_factor = sqrt((prev_area + scaled_added_area)/prev_area)
+    #compute total added area this timestep
+    added_area_this_timestep = compute_added_area(state.agents, params, state.nascent_added_area_lookup, t)
 
-    #apply the scale factor to the grid dimensions and agent positions
-    apply_scale_factor!(agents, system_flat, grid_size, scale_factor)
+    #no growth if no area added
+    added_area_err = 1e-20
+    if added_area_this_timestep < added_area_err
+        return 1.0
+    end
+
+    #scale both dimensions equally so the area grows by the added area (scaled by density)
+    prev_area = prod(state.grid_size.dims)
+    scaled_added_area = added_area_this_timestep/params.system.density
+    return sqrt((prev_area + scaled_added_area)/prev_area)
 end
 
 
