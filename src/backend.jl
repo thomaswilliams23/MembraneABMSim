@@ -28,6 +28,18 @@ function resolve_device(params::AllParams; suppress_prints::Bool=false)
     return "cpu"
 end
 
+"""
+    ka_backend(device::String) :: KernelAbstractions.Backend
+
+Returns the KernelAbstractions backend for a GPU `device` from `resolve_device` ("metal" or "cuda"). Everything
+else in the GPU code (src/gpu/) is shared between devices and picks up the device from this backend.
+"""
+function ka_backend(device::String)
+    device == "metal" && return MetalBackend()
+    device == "cuda" && return CUDABackend()
+    error("GPU device $device is not currently supported")
+end
+
 
 """
     copy_to_host!(state::SimState)
@@ -39,9 +51,6 @@ nascent LPS not yet on the device keeps its offset from its LptD (see
 copy_to_host!(state::SimState{SimBackendCPU}) = nothing
 copy_to_host!(state::SimState{<:SimBackendGPU}) = keeping_new_nascent_LPS_on_LptD(state) do
     copy_data_to_cpu_from_gpu!(state.flat, state.agents, state.backend.all_data, state.backend.grid_size_dev)
-end
-copy_to_host!(state::SimState{<:SimBackendCUDA}) = keeping_new_nascent_LPS_on_LptD(state) do
-    copy_data_to_cpu_from_CUDA!(state.flat, state.agents, state.backend.all_data, state.backend.grid_size_dev)
 end
 
 """
@@ -81,8 +90,6 @@ Copies the CPU flat data and grid onto the device (no-op on CPU).
 copy_to_device!(state::SimState{SimBackendCPU}) = nothing
 copy_to_device!(state::SimState{<:SimBackendGPU}) =
     copy_data_to_gpu!(state.backend.all_data, state.backend.grid_size_dev, state.flat, state.grid_size, state.grid)
-copy_to_device!(state::SimState{<:SimBackendCUDA}) =
-    copy_data_to_CUDA!(state.backend.all_data, state.backend.grid_size_dev, state.flat, state.grid_size, state.grid)
 
 """
     push_nascent_promotion!(state::SimState)
@@ -92,8 +99,6 @@ Sends updated nascent agent information to the device after a promotion (no-op o
 push_nascent_promotion!(state::SimState{SimBackendCPU}) = nothing
 push_nascent_promotion!(state::SimState{<:SimBackendGPU}) =
     update_nascent_promotion_gpu!(state.backend.all_data, state.flat, state.grid_size)
-push_nascent_promotion!(state::SimState{<:SimBackendCUDA}) =
-    update_nascent_promotion_CUDA!(state.backend.all_data, state.flat, state.grid_size)
 
 """
     push_tethering_and_nascent_growth!(state::SimState, newly_tethered_sorted_ixs::Vector{Int})
@@ -111,15 +116,6 @@ function push_tethering_and_nascent_growth!(state::SimState{<:SimBackendGPU}, ne
     end
     update_tethers_and_nascent_gpu!(b.tether_and_nascent_kernel, b.all_data, b.grid_size_dev,
                                     b.effective_rad_incs, b.ideal_dist_incs, newly_tethered_sorted_ixs)
-end
-function push_tethering_and_nascent_growth!(state::SimState{<:SimBackendCUDA}, newly_tethered_sorted_ixs::Vector{Int})
-    _nothing_to_push(state, newly_tethered_sorted_ixs) && return
-    b = state.backend
-    if !isempty(newly_tethered_sorted_ixs)
-        update_newly_tethered_sorted_ixs_CUDA!(b.all_data, newly_tethered_sorted_ixs)
-    end
-    update_tethers_and_nascent_CUDA!(b.tether_and_nascent_kernel, b.all_data, b.grid_size_dev,
-                                     b.effective_rad_incs, b.ideal_dist_incs, newly_tethered_sorted_ixs)
 end
 
 #no new tethers and no nascent agents to grow

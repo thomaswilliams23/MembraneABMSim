@@ -14,12 +14,6 @@ function advance_positions!(state::SimState{<:SimBackendGPU}, params::AllParams,
         copy_to_host!(state)
     end
 end
-function advance_positions!(state::SimState{<:SimBackendCUDA}, params::AllParams, t::Float64)
-    resolve_forces_CUDA!(state.backend.force_kernel, state.backend.all_data, state.backend.grid_size_dev, state.backend.params_dev)
-    if copy_data_to_cpu_yn(state.agents.OMP.BamA, params, t)
-        copy_to_host!(state)
-    end
-end
 
 """
     resolve_forces_cpu!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams)

@@ -24,7 +24,6 @@ module MembraneABMSim
     include("types/AgentTypes.jl")
     include("types/GridTypes.jl")
     include("gpu/GPUTypes.jl")
-    include("cuda/cudaTypes.jl")
     include("types/BackendTypes.jl")
     include("types/SystemTypes.jl")
 
@@ -33,12 +32,6 @@ module MembraneABMSim
     include("gpu/initialise_gpu.jl")
     include("gpu/other_position_updates_gpu.jl")
     include("gpu/utils_gpu.jl")
-
-    include("cuda/data_transfer_cuda.jl")
-    include("cuda/forces_cuda.jl")
-    include("cuda/initialise_cuda.jl")
-    include("cuda/other_position_updates_cuda.jl")
-    include("cuda/utils_cuda.jl")
 
     include("postprocessing/postprocessing_utils.jl")
     include("postprocessing/metrics.jl")
