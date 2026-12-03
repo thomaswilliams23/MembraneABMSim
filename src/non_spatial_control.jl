@@ -50,7 +50,7 @@ function run_quick_non_spatial_sim(config_pathname::String; clear_existing_outpu
 
     #write out the initial state    
     init_output_ix = 0
-    write_system_state(agents, grid_size.dims, params.system.output_dir, init_output_ix)
+    write_system_state(agents, grid_size.dims, 0.0, Random.default_rng(), params.system.output_dir, init_output_ix)
 
 
     #main loop
@@ -105,7 +105,7 @@ function run_quick_non_spatial_sim(config_pathname::String; clear_existing_outpu
         #optionally write out data
         if mod(time_ix, output_ix_interval) == 0
             output_ix = round(Int, time_ix/output_ix_interval)
-            write_system_state(agents, grid_size.dims, params.system.output_dir, output_ix)
+            write_system_state(agents, grid_size.dims, t, Random.default_rng(), params.system.output_dir, output_ix)
 
             if !suppress_prints
                 @printf "Running: t=%5.2f\r" t

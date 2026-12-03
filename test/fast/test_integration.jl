@@ -16,6 +16,8 @@ tiny_run_params(; sections...) = params_with(busy_params(insertion=(PP_bind_rate
     system=(t_max=0.05, vis_dt=0.01, seed=3),
     sections...)
 
+frame_time(output_dir, ix) = JLD2.load(joinpath("out", output_dir, "raw_data", "sys_data_$(ix).jld2"), "t")
+
 function run_tiny(params)
     M.run_sim(write_config(params); suppress_prints=true)
     return params.system.output_dir
@@ -45,6 +47,10 @@ end
         @test counts[end] > counts[1]                    # insertions started (certain, see tiny_run_params)
     end
 
+    @testset "every frame records its simulation time" begin
+        @test all(frame_time(out, i) ≈ i * p.system.vis_dt for i in 0:n_frames-1)
+    end
+
     @testset "a seeded run is reproducible" begin
         out2 = run_tiny(params_with(p))                   # same params, new output directory
         @test all(deep_equal(load_frame(out, i), load_frame(out2, i)) for i in 0:n_frames-1)
@@ -60,6 +66,8 @@ end
 
         # resumes from exactly the saved state, and output numbering carries on from it
         @test deep_equal(load_frame(out2, last_ix), load_frame(out, last_ix))
+        @test frame_time(out2, last_ix) ≈ t_checkpoint
+        @test frame_time(out2, last_ix + 3) ≈ t_checkpoint + 3 * p.system.vis_dt
         @test sort(readdir(joinpath("out", out2, "raw_data"))) == sort(["sys_data_$(i).jld2" for i in last_ix:last_ix+3])
         state, ps = state_from_frame(p2, joinpath("out", out2, "raw_data", "sys_data_$(last_ix + 3).jld2"))
         @test consistency_errors(state, ps) == String[]

@@ -33,7 +33,7 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
     #write out initial state
     output_ix_interval = round(Int, params.system.vis_dt/params.system.dt)
     init_output_ix = round(Int, time_ix_offset/output_ix_interval)
-    write_system_state(state.agents, state.grid_size.dims, params.system.output_dir, init_output_ix)
+    write_system_state(state.agents, state.grid_size.dims, time_ix_offset * params.system.dt, state.rng, params.system.output_dir, init_output_ix)
 
 
     #main loop
@@ -47,7 +47,7 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
         #optionally write out data
         if mod(time_ix, output_ix_interval) == 0
             output_ix = round(Int, time_ix/output_ix_interval)
-            write_system_state(state.agents, state.grid_size.dims, params.system.output_dir, output_ix)
+            write_system_state(state.agents, state.grid_size.dims, t, state.rng, params.system.output_dir, output_ix)
 
             if !suppress_prints
                 @printf "Running: t=%5.2f\r" t

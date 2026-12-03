@@ -78,7 +78,7 @@ Tests check contracts that should survive refactors and changes to the force law
 **Tiers** (test/<tier>/):
 - `fast/`: pure functions, components against oracles, biology made deterministic by forcing rates to 0 or effectively infinity, `step!`, and short `run_sim`/sweep runs.
 - `slow/`: statistical rate checks, physical sanity checks (diffusion, relaxation, packing), a long run with an exact area balance, and plot smoke tests.
-- `gpu/`: CPU-vs-GPU agreement. The tests run once per GPU device, only if that device is present (`Metal.functional()` / `CUDA.functional()`), and otherwise report a skip. Both devices run the same src/gpu/ code, so a Metal-only machine can't catch a CUDA-only failure. The GPU backend only supports `init.method = "random"`.
+- `gpu/`: CPU-vs-GPU agreement. The tests run once per GPU device, only if that device is present (`Metal.functional()` / `CUDA.functional()`), and otherwise report a skip, which will appear as `@test_broken`. Both devices run the same src/gpu/ code, so a Metal-only machine can't catch a CUDA-only failure. The GPU backend only supports `init.method = "random"`.
 
 **Helpers** (test/helpers/, loaded by `setup.jl`):
 - builders.jl: tests describe scenarios and never call agent, grid or flat constructors.

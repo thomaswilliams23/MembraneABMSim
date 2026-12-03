@@ -2,13 +2,16 @@
 
 
 """
-    write_system_state(agents::AllAgents, dims::SVector{2, Float64}, output_dir::String, time_ix::Int)
+    write_system_state(agents::AllAgents, dims::SVector{2, Float64}, t::Float64, rng::AbstractRNG, output_dir::String, time_ix::Int)
 
-Writes the agent data and current dimensions to file using the JLD2 format.
+Writes the system state to file using the JLD2 format, under the keys `agents`, `dims`, `t` (the
+simulation time) and `rng` (a snapshot of the RNG state, so the random stream can be continued).
 """
-function write_system_state(agents::AllAgents, dims::SVector{2, Float64}, output_dir::String, time_ix::Int)
+function write_system_state(agents::AllAgents, dims::SVector{2, Float64}, t::Float64, rng::AbstractRNG, output_dir::String, time_ix::Int)
     out_fname = joinpath("out", output_dir, "raw_data", "sys_data_$(time_ix).jld2")
-    @save out_fname agents dims
+    #copy, since a TaskLocalRNG holds no state itself; copying it gives a Xoshiro with the current state
+    rng = copy(rng)
+    @save out_fname agents dims t rng
 end
 
 

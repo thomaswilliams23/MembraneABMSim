@@ -4,7 +4,7 @@
 #
 # Contracts: configs round-trip through JSON; bad config files are rejected; optional keys can
 # be left out; check_params warns when attraction can overpower the repulsion cap; parameter
-# editing changes exactly the field asked for; saved states load back unchanged.
+# editing changes exactly the field asked for; saved states (agents, dims, time and RNG state) load back unchanged.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 
@@ -76,9 +76,22 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
         t = step_until!(s -> num_nascent(s) > 0, state, ps)       # include nascent agents
         dir = mktempdir()
         M.set_up_output_directory(dir; suppress_prints=true)
-        M.write_system_state(state.agents, state.grid_size.dims, dir, 4)
+        M.write_system_state(state.agents, state.grid_size.dims, t, state.rng, dir, 4)
         agents, dims = load_frame(dir, 4)
         @test deep_equal(agents, state.agents)
         @test dims == state.grid_size.dims
+        saved = JLD2.load(joinpath("out", dir, "raw_data", "sys_data_4.jld2"))
+        @test saved["t"] == t
+        @test rand(saved["rng"], 5) == rand(copy(state.rng), 5)   # the saved RNG continues the same stream
+    end
+
+    @testset "write_system_state snapshots the global RNG" begin
+        state, ps = random_state(quiet_params(); OmpA=2, LPS=5, L=1.0)
+        dir = mktempdir()
+        M.set_up_output_directory(dir; suppress_prints=true)
+        M.write_system_state(state.agents, state.grid_size.dims, 0.0, Random.default_rng(), dir, 0)
+        expected = rand(copy(Random.default_rng()), 5)
+        saved = JLD2.load(joinpath("out", dir, "raw_data", "sys_data_0.jld2"))
+        @test rand(saved["rng"], 5) == expected
     end
 end
