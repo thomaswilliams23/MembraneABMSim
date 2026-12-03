@@ -180,13 +180,15 @@ end
     SweepParams
 
 Container for parameter sweep configuration, including sweep parameters, replicate number, and output directory.
+`continue_from_sweep_config` is an optional path to an earlier sweep config: if set, each simulation in this
+sweep continues from the final frame of the matching simulation in that earlier sweep.
 """
 struct SweepParams
     sweep_params::Dict{String, SweepParamValues}
     num_reps::Int
     default_config::String
     output_base_dir::String
-    checkpoint_sweep_config::Union{Nothing, String}
+    continue_from_sweep_config::Union{Nothing, String}
 end
 
 

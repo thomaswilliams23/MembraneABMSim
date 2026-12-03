@@ -74,10 +74,10 @@ end
 """
     parse_sweep_config(file_path::String)
 
-Parses a sweep configuration file directly as a dictionary
+Parses a sweep configuration file and populates a `SweepParams` struct.
 """
 function parse_sweep_config(file_path::String) :: SweepParams
-    
+
     # confirm that the file_path is an existing JSON file
     if !isfile(file_path)
         error("Configuration file does not exist: $file_path")
@@ -87,7 +87,16 @@ function parse_sweep_config(file_path::String) :: SweepParams
     end
 
     #now read the file in
-    sweep_config = JSON3.read(open(file_path, "r"), SweepParams)
+    config_str = read(file_path, String)
+
+    #reject the old name of continue_from_sweep_config (JSON3 silently ignores unknown keys, so the
+    #sweep would otherwise quietly start afresh instead of continuing)
+    raw_config = JSON3.read(config_str)
+    if raw_config isa AbstractDict && haskey(raw_config, :checkpoint_sweep_config)
+        error("Sweep config key `checkpoint_sweep_config` has been renamed to `continue_from_sweep_config`: $file_path")
+    end
+
+    sweep_config = JSON3.read(config_str, SweepParams)
 
     return sweep_config
 end

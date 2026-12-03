@@ -2,14 +2,17 @@
 # make_config_this_sim, parse_sweep_config, run_sweep
 #
 # Contracts: a sweep runs every combination of the swept values for every replicate, each with
-# its own seed and output directory, and each simulation's saved config carries its overrides.
+# its own seed and output directory, and each simulation's saved config carries its overrides. A
+# sweep continuing an earlier one starts each simulation from the final frame of its counterpart.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 
 # writes a sweep config over `sweep` (path => (short_name, values)) and returns its path
-function write_sweep_config(sweep, num_reps, default_config, output_base_dir)
-    d = Dict("sweep_params" => Dict(k => Dict("short_name" => s, "values" => v) for (k, (s, v)) in sweep),
+# (plus any `extra` top-level keys)
+function write_sweep_config(sweep, num_reps, default_config, output_base_dir; extra=Dict{String, Any}())
+    d = Dict{String, Any}("sweep_params" => Dict(k => Dict("short_name" => s, "values" => v) for (k, (s, v)) in sweep),
              "num_reps" => num_reps, "default_config" => default_config, "output_base_dir" => output_base_dir)
+    merge!(d, extra)
     path = joinpath(mktempdir(), "sweep.json")
     write(path, JSON3.write(d))
     return path
@@ -57,5 +60,32 @@ end
             @test saved.force.mu_rep == changes["force/mu_rep"]
             @test saved.system.seed == changes["system/seed"]
         end
+    end
+
+    @testset "continuing an earlier sweep" begin
+        sweep = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.5]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
+        earlier_default = write_config(params_with(quiet_params(); system=(t_max=2.0, vis_dt=0.5)))
+        earlier_base = "earlier_sweep"
+        earlier = write_sweep_config(sweep, 3, earlier_default, earlier_base)
+        continue_from(sweep, num_reps) = write_sweep_config(sweep, num_reps, DEMO_CONFIG, mktempdir();
+                                                            extra=Dict("continue_from_sweep_config" => earlier))
+
+        # every simulation starts from the final frame of the same simulation in the earlier sweep
+        sims = M.build_sim_dict(M.parse_sweep_config(continue_from(sweep, 2)))
+        @test length(sims) == 2 * 3 * 2
+        for (path, changes) in sims
+            @test changes["init/checkpoint_file"] == joinpath("out", earlier_base, path, "raw_data/sys_data_4.jld2")
+        end
+
+        # a sweep without continue_from_sweep_config sets no checkpoint files
+        fresh = M.build_sim_dict(M.parse_sweep_config(write_sweep_config(sweep, 2, DEMO_CONFIG, mktempdir())))
+        @test !any(haskey(c, "init/checkpoint_file") for c in values(fresh))
+
+        # the continuing sweep must match the earlier one and need no more replicates than it has
+        @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(sweep, 4)))
+        other_values = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.6]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
+        @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(other_values, 2)))
+        other_params = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.5]))
+        @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(other_params, 2)))
     end
 end

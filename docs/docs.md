@@ -351,7 +351,7 @@ Sweep configs are separate JSON files with the following keys.
 | `num_reps` | int | Number of independent replicates per parameter combination |
 | `default_config` | string | Path to the base simulation config (relative to the repo root) |
 | `output_base_dir` | string | Base directory for sweep output (written to `out/<output_base_dir>/`) |
-| `checkpoint_sweep_config` | string (optional) | Path to a previous sweep config to resume from |
+| `continue_from_sweep_config` | string (optional) | Path to an earlier sweep config to continue. It must have the same `sweep_params` and at least `num_reps` replicates. Each simulation starts from the final frame of the matching simulation in that sweep, so the default config should set `init.method` to `"from_checkpoint"`. |
 
 ### `sweep_params`
 
