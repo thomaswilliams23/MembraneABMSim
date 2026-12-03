@@ -27,26 +27,26 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
     copy_config_to_output_dir(config_pathname, params.system.output_dir)
 
 
-    #decide initial time - this might be offset if we are restarting from a checkpoint
-    time_ix_offset = isnothing(params.init.checkpoint_time) ? 0 : round(Int, params.init.checkpoint_time/params.system.dt)
+    #initial time - 0, or the time restored if we are restarting from a checkpoint. The simulation
+    #time continues from this, but output frames are always numbered from 0 for this run
+    t0 = state.t
 
     #write out initial state
     output_ix_interval = round(Int, params.system.vis_dt/params.system.dt)
-    init_output_ix = round(Int, time_ix_offset/output_ix_interval)
-    write_system_state(state.agents, state.grid_size.dims, time_ix_offset * params.system.dt, state.rng, params.system.output_dir, init_output_ix)
+    write_system_state(state.agents, state.grid_size.dims, t0, state.rng, params.system.output_dir, 0)
 
 
     #main loop
-    max_time_ix = round(Int, params.system.t_max/params.system.dt)
-    for time_ix in (1:max_time_ix) .+ time_ix_offset
+    num_steps = round(Int, params.system.t_max/params.system.dt)
+    for step_ix in 1:num_steps
 
-        t = time_ix * params.system.dt
+        t = t0 + step_ix * params.system.dt
 
         step!(state, params, t)
 
         #optionally write out data
-        if mod(time_ix, output_ix_interval) == 0
-            output_ix = round(Int, time_ix/output_ix_interval)
+        if mod(step_ix, output_ix_interval) == 0
+            output_ix = step_ix ÷ output_ix_interval
             write_system_state(state.agents, state.grid_size.dims, t, state.rng, params.system.output_dir, output_ix)
 
             if !suppress_prints
@@ -116,6 +116,7 @@ function step!(state::SimState, params::AllParams, t::Float64)
     #resolve inter-agent forces and diffusion
     advance_positions!(state, params, t)
 
+    state.t = t
     return state
 end
 

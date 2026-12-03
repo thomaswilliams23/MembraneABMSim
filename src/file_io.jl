@@ -32,9 +32,42 @@ function parse_config(file_path::String) :: AllParams
     end
 
     #now read the file in
-    config = JSON3.read(open(file_path, "r"), AllParams)
+    config_str = read(file_path, String)
+
+    #warn about keys that are no longer used (JSON3 silently ignores unknown keys)
+    #(warned once per session, as postprocessing re-reads the config copies of old runs many times)
+    raw_config = JSON3.read(config_str)
+    init_config = raw_config isa AbstractDict ? get(raw_config, :init, nothing) : nothing
+    if init_config isa AbstractDict && haskey(init_config, :checkpoint_time)
+        @warn "init.checkpoint_time is no longer used and will be ignored: the time is read from the checkpoint file" maxlog=1
+    end
+
+    config = JSON3.read(config_str, AllParams)
 
     return config
+end
+
+
+"""
+    checkpoint_end_time_from_config(checkpoint_file::String) :: Union{Nothing, Float64}
+
+For a checkpoint file in the standard output layout (`out/<dir>/raw_data/sys_data_N.jld2`), returns
+`system.t_max` from the config copy of the run that wrote it (`out/<dir>/config.json`), or `nothing`
+if there is no such config or it has no `system.t_max`. The config is read as raw JSON, so configs
+from older versions of the code (which may not match the current `AllParams`) can still be read.
+Used as the fallback time for checkpoints written before output frames saved the simulation time.
+"""
+function checkpoint_end_time_from_config(checkpoint_file::String) :: Union{Nothing, Float64}
+    config_path = joinpath(dirname(dirname(abspath(checkpoint_file))), "config.json")
+    if !isfile(config_path)
+        return nothing
+    end
+    raw_config = JSON3.read(read(config_path, String))
+    system_config = raw_config isa AbstractDict ? get(raw_config, :system, nothing) : nothing
+    if !(system_config isa AbstractDict) || !(get(system_config, :t_max, nothing) isa Real)
+        return nothing
+    end
+    return Float64(system_config[:t_max])
 end
 
 

@@ -45,7 +45,8 @@ function run_quick_non_spatial_sim(config_pathname::String; clear_existing_outpu
         agents, 
         grid_size, 
         grid, 
-        system_flat_cpu
+        system_flat_cpu,
+        _
     ) = initialise_system_cpu(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints)
 
     #write out the initial state    

@@ -86,12 +86,20 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
     end
 
     @testset "write_system_state snapshots the global RNG" begin
-        state, ps = random_state(quiet_params(); OmpA=2, LPS=5, L=1.0)
-        dir = mktempdir()
-        M.set_up_output_directory(dir; suppress_prints=true)
-        M.write_system_state(state.agents, state.grid_size.dims, 0.0, Random.default_rng(), dir, 0)
-        expected = rand(copy(Random.default_rng()), 5)
-        saved = JLD2.load(joinpath("out", dir, "raw_data", "sys_data_0.jld2"))
-        @test rand(saved["rng"], 5) == expected
+        # the non-spatial control passes the global RNG, so this has to use it: seed it for this
+        # test only, and restore the state it had before afterwards
+        global_rng_before = copy(Random.default_rng())
+        try
+            Random.seed!(11)
+            state, ps = random_state(quiet_params(); OmpA=2, LPS=5, L=1.0)
+            dir = mktempdir()
+            M.set_up_output_directory(dir; suppress_prints=true)
+            M.write_system_state(state.agents, state.grid_size.dims, 0.0, Random.default_rng(), dir, 0)
+            expected = rand(copy(Random.default_rng()), 5)
+            saved = JLD2.load(joinpath("out", dir, "raw_data", "sys_data_0.jld2"))
+            @test rand(saved["rng"], 5) == expected
+        finally
+            copy!(Random.default_rng(), global_rng_before)
+        end
     end
 end
