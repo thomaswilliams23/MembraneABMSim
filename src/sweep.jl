@@ -37,7 +37,7 @@ function build_sim_dict(sweep_config::SweepParams)
 
         #get the final time index from the default config of the sweep being continued
         def_config = parse_config(continued_sweep_config.default_config)
-        final_ix = Int(def_config.system.t_max / def_config.system.vis_dt)
+        final_ix = round(Int, def_config.system.t_max / def_config.system.vis_dt)
 
         continuing_sweep_yn = true
     end

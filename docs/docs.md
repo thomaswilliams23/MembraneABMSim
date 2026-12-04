@@ -40,6 +40,21 @@ Output is written to `out/<output_dir>/`, where `output_dir` is set in your conf
 - `clear_existing_output=true` — overwrites any existing output in the output directory (default to `false`, in which case, if the output directory is non-empty, the user is asked to confirm whether to wipe its contents)
 - `suppress_prints=true` — silences progress output (useful when running many simulations programmatically)
 
+### Continuing a Simulation
+
+To run a finished simulation for longer, pass its config and the extra time to `continue_sim`:
+
+```julia
+MembraneABMSim.continue_sim("<path/to/your_config.json>", 10.0; in_place_yn=true)
+```
+
+The continuation starts from the run's final output frame (`out/<output_dir>/raw_data/sys_data_<t_max/vis_dt>.jld2`), restoring its simulation time and random number generator state. Internally it runs a temporary copy of the config with `init.method` set to `"from_checkpoint"`. The extra time must be a whole number of output intervals (`vis_dt`). Only the CPU backend is supported.
+
+- `in_place_yn=true`: the new frames are added to the original output directory, numbered on from its final frame, and `t_max` is increased by the extra time in both the config file and its copy in the output directory. The result looks like a single longer run, and can itself be continued again.
+- `in_place_yn=false` (default): the continuation is written to a separate output directory, given by the `output_dir` keyword (default `"<output_dir>_continued"`). Its frames are numbered from 0 (frame 0 is the original final frame), and the original config and output are left untouched. `continue_sim` won't write into a directory that already holds output, so to continue the same run separately a second time, pass a different `output_dir` (or remove the earlier continuation first).
+
+`continue_sim` also accepts `suppress_prints=true`, and returns the output directory holding the continuation.
+
 ### Running a Parameter Sweep
 
 Sweeps are configured via a sweep config JSON (by convention in `config/sweep/`). Note that sweep config files have a different structure to config files for single simulations, which is described below. An example can be found in `config/sweep/demo.json`. Run a sweep with:

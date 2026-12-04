@@ -64,6 +64,121 @@ end
 
 
 """
+    continue_sim(config_pathname::String, duration::Real; in_place_yn::Bool=false,
+                 output_dir::Union{Nothing, String}=nothing, suppress_prints::Bool=false) :: String
+
+Continues a simulation that has already been run from `config_pathname` for a further `duration`
+(a whole number of output intervals `vis_dt`), starting from its final output frame. This runs a
+temporary copy of the config with `init.method = "from_checkpoint"`, so the simulation time and
+random stream carry on from where the original run stopped. Returns the output directory that
+holds the continuation.
+
+- `in_place_yn = false`: the continuation is written to `output_dir` (default
+  `"<original output_dir>_continued"`), with frames numbered from 0 (frame 0 is the original final
+  frame) and a copy of the temporary config. The original config and output are left untouched.
+  `output_dir` must not already hold output, so a second continuation of the same run errors
+  unless it is given a different `output_dir` (or the earlier continuation is removed).
+- `in_place_yn = true`: the continuation is run into a scratch directory, then its frames are moved
+  into the original output directory, numbered on from the original final frame, so the result
+  looks like a single longer run. `t_max` is then increased by `duration` in both `config_pathname`
+  and the config copy in the output directory, so the config describes the whole run (and can
+  itself be continued again).
+
+Only the CPU backend is supported, as the GPU backend can't initialise from a checkpoint.
+"""
+function continue_sim(config_pathname::String, duration::Real; in_place_yn::Bool=false,
+                      output_dir::Union{Nothing, String}=nothing, suppress_prints::Bool=false) :: String
+
+    #parse the original config and check that it can be continued
+    params = parse_config(config_pathname)
+    if resolve_device(params; suppress_prints=true) != "cpu"
+        error("continue_sim only supports the CPU backend: the GPU backend can't initialise from a checkpoint.")
+    end
+    if in_place_yn && !isnothing(output_dir)
+        error("output_dir can't be given for an in-place continuation.")
+    end
+    vis_dt = params.system.vis_dt
+    duration_error = "The continuation duration must be a positive whole number of output intervals (vis_dt = $vis_dt), got $duration."
+    if !(isfinite(duration) && duration > 0)
+        error(duration_error)
+    end
+    num_new_frames = round(Int, duration / vis_dt)
+    if num_new_frames < 1 || !isapprox(duration / vis_dt, num_new_frames; atol=1e-8)
+        error(duration_error)
+    end
+
+    #find the final frame of the original run
+    orig_output_dir = params.system.output_dir
+    orig_raw_data_dir = joinpath("out", orig_output_dir, "raw_data")
+    final_ix = round(Int, params.system.t_max / vis_dt)
+    final_frame = joinpath(orig_raw_data_dir, "sys_data_$(final_ix).jld2")
+    if !isfile(final_frame)
+        error("Can't find the final frame of the run to continue, $final_frame. Has the simulation finished, and does its config still match its output?")
+    end
+    if in_place_yn
+        for ix in final_ix+1:final_ix+num_new_frames
+            if isfile(joinpath(orig_raw_data_dir, "sys_data_$(ix).jld2"))
+                error("Output frames beyond t_max already exist in $orig_raw_data_dir, so the config doesn't match its output.")
+            end
+        end
+    end
+
+    #make a temporary config that continues the run from its final frame
+    run_output_dir = if in_place_yn
+        rstrip(orig_output_dir, '/') * "_continuation_tmp"
+    else
+        something(output_dir, rstrip(orig_output_dir, '/') * "_continued")
+    end
+    if !in_place_yn
+        run_raw_data_dir = joinpath("out", run_output_dir, "raw_data")
+        if isdir(run_raw_data_dir) && !isempty(readdir(run_raw_data_dir))
+            error("The continuation's output directory, $run_raw_data_dir, already holds output (a continuation of this run may already exist, or it is the original run's output). Remove it or pass a different output_dir.")
+        end
+    end
+    changes = Dict{String, Any}("init/method" => "from_checkpoint",
+                                "init/checkpoint_file" => final_frame,
+                                "system/t_max" => Float64(duration))
+    continuation_params = make_config_this_sim(params, changes, run_output_dir)
+    continuation_config = joinpath(mktempdir(), "config.json")
+    open(continuation_config, "w") do f
+        JSON3.pretty(f, JSON3.write(continuation_params))
+    end
+
+    #run it (for an in-place continuation, any existing output is treated as scratch and wiped)
+    if in_place_yn
+        rm(joinpath("out", run_output_dir); force=true, recursive=true)
+    end
+    run_sim(continuation_config; suppress_prints=suppress_prints)
+
+    if !in_place_yn
+        return run_output_dir
+    end
+
+    #move the new frames into the original output, numbered on from its final frame (the
+    #continuation's frame 0 is a copy of that final frame, so it is dropped)
+    scratch_raw_data_dir = joinpath("out", run_output_dir, "raw_data")
+    for k in 1:num_new_frames
+        mv(joinpath(scratch_raw_data_dir, "sys_data_$(k).jld2"),
+           joinpath(orig_raw_data_dir, "sys_data_$(final_ix + k).jld2"))
+    end
+    rm(joinpath("out", run_output_dir); recursive=true)
+
+    #extend t_max in the config and in its copy in the output directory (once, if they are the same file)
+    new_t_max = params.system.t_max + duration
+    config_copy = joinpath("out", orig_output_dir, "config.json")
+    for path in unique(realpath.(filter(isfile, [config_pathname, config_copy])))
+        set_t_max_in_config_file!(path, new_t_max)
+    end
+
+    if !suppress_prints
+        println("Continued $orig_output_dir to t_max = $new_t_max.")
+    end
+    return orig_output_dir
+end
+
+
+
+"""
     step!(state::SimState, params::AllParams, t::Float64)
 
 Advances the simulation by one time step, ending at time `t`:

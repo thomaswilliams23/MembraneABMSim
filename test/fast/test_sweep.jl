@@ -77,6 +77,15 @@ end
             @test changes["init/checkpoint_file"] == joinpath("out", earlier_base, path, "raw_data/sys_data_4.jld2")
         end
 
+        # the final frame is found even when t_max / vis_dt isn't exact in floating point (0.3 / 0.1)
+        inexact_default = write_config(params_with(quiet_params(); system=(t_max=0.3, vis_dt=0.1)))
+        inexact = write_sweep_config(sweep, 3, inexact_default, earlier_base)
+        inexact_sims = M.build_sim_dict(M.parse_sweep_config(write_sweep_config(sweep, 2, DEMO_CONFIG, mktempdir();
+                                                                                 extra=Dict("continue_from_sweep_config" => inexact))))
+        for (path, changes) in inexact_sims
+            @test changes["init/checkpoint_file"] == joinpath("out", earlier_base, path, "raw_data/sys_data_3.jld2")
+        end
+
         # a sweep without continue_from_sweep_config sets no checkpoint files
         fresh = M.build_sim_dict(M.parse_sweep_config(write_sweep_config(sweep, 2, DEMO_CONFIG, mktempdir())))
         @test !any(haskey(c, "init/checkpoint_file") for c in values(fresh))

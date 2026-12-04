@@ -15,6 +15,7 @@ The package is loaded with `include`, not `using` (see README):
 ]instantiate
 include("src/MembraneABMSim.jl")
 MembraneABMSim.run_sim("config/simulation/demo.json")   # output -> out/<system.output_dir>/raw_data/*.jld2
+MembraneABMSim.continue_sim("config/simulation/demo.json", 5.0)   # run a finished sim for longer -> out/demo_continued (in_place_yn=true extends the original run and edits its config's t_max)
 MembraneABMSim.make_membrane_movie("demo")
 MembraneABMSim.run_sweep("config/sweep/demo.json")
 ```

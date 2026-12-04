@@ -121,6 +121,24 @@ end
 
 
 """
+    set_t_max_in_config_file!(path::String, t_max::Float64)
+
+Sets `system.t_max` in the config JSON at `path`, by editing just that number in the text, so the
+rest of the file (formatting, key order, any other keys) is left as it was.
+"""
+function set_t_max_in_config_file!(path::String, t_max::Float64)
+    config_str = read(path, String)
+    t_max_pattern = r"(\"t_max\"\s*:\s*)-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?"
+    num_matches = length(collect(eachmatch(t_max_pattern, config_str)))
+    if num_matches != 1
+        error("Expected exactly one numeric \"t_max\" entry in $path, found $num_matches.")
+    end
+    write(path, replace(config_str, t_max_pattern => SubstitutionString("\\g<1>$(t_max)")))
+    return
+end
+
+
+"""
     set_up_output_directory(out_dir_path::String; clear_existing_output::Bool=false)
 
 Sets up the specified output directory and optionally clears it if there is already data present.

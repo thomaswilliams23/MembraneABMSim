@@ -1,12 +1,15 @@
 # Whole simulations through the public entry point (src/main.jl, src/file_io.jl): run_sim,
-# write_system_state, copy_config_to_output_dir, and restarting from a checkpoint
+# write_system_state, copy_config_to_output_dir, restarting from a checkpoint, and continue_sim
 #
 # Contracts: a run writes one loadable frame per output interval plus the initial state, and a
 # copy of its config; every frame is a valid system; agents and area never decrease; a seeded
 # run is reproducible; a restart from a checkpoint resumes from exactly the saved state, time
 # and RNG state, and numbers its own frames from 0; a checkpoint without a saved time or RNG
 # state still loads with a warning, falling back to the t_max of the run that wrote it (or 0
-# without its config) and to the given RNG.
+# without its config) and to the given RNG. continue_sim in place extends a finished run as if it
+# had run for longer (frames numbered on, t_max updated in both configs), and otherwise writes a
+# separate run starting from the final frame, leaving the original untouched and never writing
+# over existing output.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 
@@ -123,5 +126,100 @@ end
         state, _ = @test_logs (:warn, r"restart from 0") (:warn, r"RNG") state_from_frame(p, checkpoint_without("t", "rng"); rng=rng)
         @test state.t == 0.0
         @test rand(state.rng, 5) == rand(rng_before, 5)
+    end
+
+    @testset "continue_sim" begin
+        vis_dt = p.system.vis_dt
+        n_final = n_frames - 1
+
+        # a fresh copy of the tiny run (its own output directory), with the config it was run from
+        function fresh_run()
+            q = params_with(p)
+            cfg = write_config(q)
+            M.run_sim(cfg; suppress_prints=true)
+            return q, cfg, q.system.output_dir
+        end
+        frame_names(output_dir) = sort(readdir(joinpath("out", output_dir, "raw_data")))
+        expected_names(ixs) = sort(["sys_data_$(i).jld2" for i in ixs])
+
+        @testset "in place: the run is extended as if it had been run for longer" begin
+            q, cfg, qo = fresh_run()
+            before = [load_frame(qo, i) for i in 0:n_final]
+
+            @test M.continue_sim(cfg, 2 * vis_dt; in_place_yn=true, suppress_prints=true) == qo
+
+            # frames number on from the original final frame, which (with all before it) is unchanged
+            @test frame_names(qo) == expected_names(0:n_final+2)
+            @test all(deep_equal(load_frame(qo, i), before[i+1]) for i in 0:n_final)
+            @test all(frame_time(qo, i) ≈ i * vis_dt for i in 0:n_final+2)
+            for i in n_final+1:n_final+2
+                state, ps = state_from_frame(q, joinpath("out", qo, "raw_data", "sys_data_$(i).jld2"))
+                @test consistency_errors(state, ps) == String[]
+            end
+            @test !isdir(joinpath("out", qo * "_continuation_tmp"))
+
+            # both the config and its copy in the output directory now describe the whole run
+            for path in (cfg, joinpath("out", qo, "config.json"))
+                c = M.parse_config(path)
+                @test c.system.t_max ≈ q.system.t_max + 2 * vis_dt
+                @test deep_equal(M.make_config_this_sim(c, Dict{String, Any}("system/t_max" => q.system.t_max), qo), q)
+            end
+
+            # so it can be continued again
+            M.continue_sim(cfg, vis_dt; in_place_yn=true, suppress_prints=true)
+            @test frame_names(qo) == expected_names(0:n_final+3)
+            @test frame_time(qo, n_final + 3) ≈ (n_final + 3) * vis_dt
+            @test M.parse_config(cfg).system.t_max ≈ q.system.t_max + 3 * vis_dt
+        end
+
+        @testset "not in place: a separate run starting from the final frame" begin
+            q, cfg, qo = fresh_run()
+            cfg_text = read(cfg, String)
+            before = [load_frame(qo, i) for i in 0:n_final]
+
+            # the default output directory is a sibling of the mktempdir(), so remove it afterwards
+            try
+                out_c = M.continue_sim(cfg, 2 * vis_dt; suppress_prints=true)
+                @test out_c == qo * "_continued"
+                @test frame_names(out_c) == expected_names(0:2)
+                @test deep_equal(load_frame(out_c, 0), load_frame(qo, n_final))
+                @test all(frame_time(out_c, k) ≈ (n_final + k) * vis_dt for k in 0:2)
+
+                # the original run and its config are untouched
+                @test read(cfg, String) == cfg_text
+                @test frame_names(qo) == expected_names(0:n_final)
+                @test all(deep_equal(load_frame(qo, i), before[i+1]) for i in 0:n_final)
+
+                # a second continuation into the same directory is refused, leaving the first intact
+                @test_throws ErrorException M.continue_sim(cfg, vis_dt; suppress_prints=true)
+                @test frame_names(out_c) == expected_names(0:2)
+
+                # or into a given output directory (likewise only once)
+                explicit = mktempdir()
+                @test M.continue_sim(cfg, vis_dt; output_dir=explicit, suppress_prints=true) == explicit
+                @test frame_names(explicit) == expected_names(0:1)
+                @test_throws ErrorException M.continue_sim(cfg, vis_dt; output_dir=explicit, suppress_prints=true)
+                @test frame_names(explicit) == expected_names(0:1)
+            finally
+                rm(joinpath("out", qo * "_continued"); recursive=true, force=true)
+            end
+        end
+
+        @testset "errors" begin
+            q, cfg, qo = fresh_run()
+            # not a whole number of output intervals
+            @test_throws ErrorException M.continue_sim(cfg, 1.5 * vis_dt; in_place_yn=true, suppress_prints=true)
+            # not positive, not finite, or too short to add a frame
+            for duration in (0.0, -vis_dt, 1e-9 * vis_dt, NaN, Inf)
+                @test_throws ErrorException M.continue_sim(cfg, duration; in_place_yn=true, suppress_prints=true)
+            end
+            # not in place, into the original run's own output directory
+            @test_throws ErrorException M.continue_sim(cfg, vis_dt; output_dir=qo, suppress_prints=true)
+            @test frame_names(qo) == expected_names(0:n_final)
+            # a config that no longer matches its output (its final frame doesn't exist)
+            longer = write_config(M.make_config_this_sim(q, Dict{String, Any}("system/t_max" => q.system.t_max + vis_dt), qo))
+            @test_throws ErrorException M.continue_sim(longer, vis_dt; in_place_yn=true, suppress_prints=true)
+            @test frame_names(qo) == expected_names(0:n_final)
+        end
     end
 end
