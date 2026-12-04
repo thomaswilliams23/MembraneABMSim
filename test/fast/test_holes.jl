@@ -1,9 +1,11 @@
-# Hole detection and growth blocking (src/domain.jl, src/update_grid.jl): membrane_contains_hole,
-# and the allow_membrane_growth decision made at each grid rebuild
+# Hole detection and growth blocking (src/domain.jl, src/update_grid.jl, src/initialise.jl):
+# membrane_contains_hole, and the allow_membrane_growth decision made at each grid rebuild and on
+# loading a checkpoint
 #
 # Contracts: membrane_contains_hole agrees with a brute-force largest-empty-disk search on
 # clear-cut cases (a hole well above the threshold, or none anywhere near it); it is off when
-# no threshold is set; and the domain does not grow while the membrane has a hole.
+# no threshold is set; the domain does not grow while the membrane has a hole; and a run loaded
+# from a checkpoint blocks growth at once if the checkpointed membrane has a hole.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 
@@ -55,6 +57,25 @@ end
             @test length(state.agents.LPS) > 2
             @test state.allow_membrane_growth == isnothing(max_hole_radius)
             @test (area(state) > area0) == isnothing(max_hole_radius)
+        end
+    end
+
+    @testset "a run loaded from a checkpoint blocks growth at once if the membrane has a hole" begin
+        threshold = 0.05
+        for hole in (0.0, 0.2)
+            state, ps = build_state(quiet_params(); LPS=lps_lattice(r, L; hole), L)
+
+            # clear-cut either way: a disk twice the threshold fits, or nothing half of it does
+            free = largest_free_disk(state, ps; spacing=0.002)
+            @test hole > 0 ? free >= 2threshold : free <= 0.5threshold
+
+            # save the membrane as a checkpoint and load it with hole checking on
+            out = mktempdir()
+            mkpath(joinpath("out", out, "raw_data"))
+            M.write_system_state(state.agents, state.grid_size.dims, 0.0, state.rng, out, 0)
+            loaded, _ = state_from_frame(params_with(ps; system=(max_hole_radius=threshold,)),
+                                         joinpath("out", out, "raw_data", "sys_data_0.jld2"))
+            @test loaded.allow_membrane_growth == (hole == 0)
         end
     end
 end

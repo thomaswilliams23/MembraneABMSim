@@ -4,7 +4,8 @@
 # Contracts: a run writes one loadable frame per output interval plus the initial state, and a
 # copy of its config; every frame is a valid system; agents and area never decrease; a seeded
 # run is reproducible; a restart from a checkpoint resumes from exactly the saved state, time
-# and RNG state, and numbers its own frames from 0; a checkpoint without a saved time or RNG
+# and RNG state, and numbers its own frames from 0; a run continued from a frame is bit-for-bit
+# the same as the run that wrote it carried on; a checkpoint without a saved time or RNG
 # state still loads with a warning, falling back to the t_max of the run that wrote it (or 0
 # without its config) and to the given RNG. continue_sim in place extends a finished run as if it
 # had run for longer (frames numbered on, t_max updated in both configs), and otherwise writes a
@@ -77,6 +78,29 @@ end
         @test sort(readdir(joinpath("out", out2, "raw_data"))) == sort(["sys_data_$(i).jld2" for i in 0:3])
         state, ps = state_from_frame(p2, joinpath("out", out2, "raw_data", "sys_data_3.jld2"))
         @test consistency_errors(state, ps) == String[]
+    end
+
+    @testset "a continued run is identical to the same run done in one go" begin
+        # diffusion on (so the random stream matters), a hole threshold at which growth is blocked
+        # and unblocked many times during the run, and grid rebuilds every 7 steps (not lining
+        # up with the 100-step output interval), so a continuation has every chance to drift
+        q = params_with(p; force=(temperature=1e-3, diffusion_mode="LPS_only"),
+                        system=(max_hole_radius=0.1, max_steps_between_grid_sync=7))
+        n = round(Int, q.system.t_max / q.system.vis_dt)
+        long_run = run_tiny(params_with(q; system=(t_max=2 * q.system.t_max,)))
+        cfg = write_config(q)
+        M.run_sim(cfg; suppress_prints=true)
+        continued = M.continue_sim(cfg, q.system.t_max; output_dir=mktempdir(), suppress_prints=true)
+
+        # every frame of the continuation is bit-for-bit the matching frame of the long run
+        frame_data(output_dir, ix) = JLD2.load(joinpath("out", output_dir, "raw_data", "sys_data_$(ix).jld2"))
+        for k in 0:n
+            a, b = frame_data(continued, k), frame_data(long_run, n + k)
+            @test deep_equal(a["agents"], b["agents"])
+            @test a["dims"] == b["dims"]
+            @test a["t"] == b["t"]
+            @test a["rng"] == b["rng"]
+        end
     end
 
     @testset "a checkpoint restores its time and RNG state, and falls back without them" begin

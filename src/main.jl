@@ -5,6 +5,10 @@
 
 Main driver function. Given the path of a config JSON file, parses the config, then runs a 
 simulation according to the settings given in the config.
+
+The grid is rebuilt (and the membrane rechecked for holes) before every output frame is written,
+so a run continued from any frame (`init.method = "from_checkpoint"`) reproduces exactly the frames
+this run would have written had it run on.
 """
 function run_sim(config_pathname::String; clear_existing_output::Bool=false, suppress_prints::Bool=false)
 
@@ -28,8 +32,11 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
 
 
     #initial time - 0, or the time restored if we are restarting from a checkpoint. The simulation
-    #time continues from this, but output frames are always numbered from 0 for this run
+    #time continues from this, but output frames are always numbered from 0 for this run.
+    #Times are computed from the global step count (not t0 + steps*dt), so a run continued from a
+    #checkpoint sees exactly the same times as the run that wrote it would have
     t0 = state.t
+    step0 = round(Int, t0/params.system.dt)
 
     #write out initial state
     output_ix_interval = round(Int, params.system.vis_dt/params.system.dt)
@@ -40,12 +47,18 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
     num_steps = round(Int, params.system.t_max/params.system.dt)
     for step_ix in 1:num_steps
 
-        t = t0 + step_ix * params.system.dt
+        t = (step0 + step_ix) * params.system.dt
 
         step!(state, params, t)
 
         #optionally write out data
         if mod(step_ix, output_ix_interval) == 0
+
+            #rebuild the grid (and recheck for holes) before every output frame, so the run's state
+            #after a frame is determined by the frame alone: a run continued from this frame (which
+            #rebuilds the grid and checks for holes on loading) then matches this run exactly
+            sync_grid!(state, params)
+
             output_ix = step_ix ÷ output_ix_interval
             write_system_state(state.agents, state.grid_size.dims, t, state.rng, params.system.output_dir, output_ix)
 

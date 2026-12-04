@@ -44,6 +44,14 @@ function initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng()
         t = 0.0     #the GPU backend only supports random initialisation
     end
 
+    #only permit the membrane to grow if no holes are present - checked at every grid sync. A run
+    #continued from a checkpoint checks now: run_sim syncs the grid before writing every output
+    #frame, so this restores the value the run that wrote the checkpoint had at that point
+    allow_membrane_growth = true
+    if params.init.method == "from_checkpoint"
+        allow_membrane_growth = !membrane_contains_hole(agents, grid_size, params)
+    end
+
     return SimState(
         agents,
         grid_size,
@@ -53,7 +61,7 @@ function initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng()
         nascent_added_area_lookup,
         effective_rad_incs,
         ideal_dist_incs,
-        true,   #only permit the membrane to grow if no holes are present - checked at every grid sync
+        allow_membrane_growth,
         0,
         max_steps_between_grid_sync(params),
         rng,
