@@ -37,7 +37,7 @@ Output is written to `out/<output_dir>/`, where `output_dir` is set in your conf
 
 `run_sim` accepts a few optional keyword arguments:
 
-- `clear_existing_output=true` — overwrites any existing output in the output directory (default to `false`, in which case, if the output directory is non-empty, the user is asked to confirm whether to wipe its contents)
+- `clear_existing_output=true` — overwrites any existing output in the output directory (default to `false`, in which case, if the output directory is non-empty, the user is asked to confirm whether to wipe its contents; outside an interactive session, such as `julia script.jl`, this is an error instead)
 - `suppress_prints=true` — silences progress output (useful when running many simulations programmatically)
 
 ### Continuing a Simulation
@@ -70,6 +70,23 @@ out/<output_base_dir>/<param1_name><val_index>/<param2_name><val_index>/.../rep<
 ```
 
 `run_sweep` also accepts `run_serially_yn=true` to force serial execution (this is set automatically when using a GPU device).
+
+### Continuing a Parameter Sweep
+
+To run every simulation in a finished sweep for longer, pass its sweep config and the extra time to `continue_sweep`:
+
+```julia
+MembraneABMSim.continue_sweep("<path/to/your_sweep_config.json>", 10.0; in_place_yn=true)
+```
+
+This calls `continue_sim` (see above) on each simulation's config copy, `out/<output_base_dir>/<sim path>/config.json`, so the same rules apply: the extra time must be a whole number of output intervals, and only the CPU backend is supported. Every simulation is checked before any is run, so a sweep that can't be continued (e.g. one simulation hasn't finished) is left as it was. Simulations run in parallel across threads unless `run_serially_yn=true`. `continue_sweep` returns the path of the sweep config describing the continued output, which can be passed to `analyse_sweep`.
+
+- `in_place_yn=true`: every simulation is extended in place, and the sweep config's path is returned. The sweep's default config is updated to the new `t_max` too, so the sweep can be continued again (by `continue_sweep` or `continue_from_sweep_config`):
+  - `preserve_default_config_yn=true` (default): the default config is left untouched. It is copied to `<default config>_continued.json` in the same folder, with the new `t_max`, and the sweep config's `default_config` is pointed at the copy. If the default config already ends in `_continued.json` (from an earlier `continue_sweep`), you are asked at the command line whether to increase `t_max` in it in place. Pass `confirm_default_config_bump=true` to skip the question, which is needed outside an interactive session (such as `julia script.jl`), where asking is an error.
+  - `preserve_default_config_yn=false`: `t_max` is increased in the default config itself.
+- `in_place_yn=false` (default): every simulation is continued into `out/<output_dir>/<sim path>/` (the `output_dir` keyword, default `"<output_base_dir>_continued"`), with frames numbered from 0. Two configs describing this are written next to the originals: `<default config>_continuation.json` (with `init.method = "from_checkpoint"` and `t_max` set to the extra time) and `<sweep config>_continuation.json` (with the new `output_base_dir`, that default config, and `continue_from_sweep_config` set to the original sweep config). If those names are taken, `_continuation2`, `_continuation3`, ... are used. The new sweep config's path is returned. The original configs and output are left untouched.
+
+`continue_sweep` also accepts `suppress_prints=true`.
 
 ---
 
@@ -366,7 +383,7 @@ Sweep configs are separate JSON files with the following keys.
 | `num_reps` | int | Number of independent replicates per parameter combination |
 | `default_config` | string | Path to the base simulation config (relative to the repo root) |
 | `output_base_dir` | string | Base directory for sweep output (written to `out/<output_base_dir>/`) |
-| `continue_from_sweep_config` | string (optional) | Path to an earlier sweep config to continue. It must have the same `sweep_params` and at least `num_reps` replicates. Each simulation starts from the final frame of the matching simulation in that sweep, so the default config should set `init.method` to `"from_checkpoint"`. |
+| `continue_from_sweep_config` | string (optional) | Path to an earlier sweep config to continue. It must have the same `sweep_params` and at least `num_reps` replicates. Each simulation starts from the final frame of the matching simulation in that sweep, so the default config should set `init.method` to `"from_checkpoint"`. The final frame is found from the `t_max` of that sweep's default config. `continue_sweep` writes sweep configs like this for you. |
 
 ### `sweep_params`
 

@@ -162,21 +162,14 @@ function run_reps_quick_non_spatial_sim(config_pathname::String, nreps::Int)
         end
     end
 
-    #helper for printing progress
-    function _print_progress!(completed_sims::Vector{Int}, sim_ix::Int, num_sims::Int)
-        completed_sims[sim_ix] = 1
-        num_completed = sum(completed_sims)
-        print("Completed $num_completed of $num_sims simulations\r")
-    end
-
     #load in the default parameters
     def_params = parse_config(config_pathname)
 
     #run all the simulations
-    completed_sims = zeros(Int, nreps)
-    Threads.@threads for sim_ix in eachindex(completed_sims)
+    num_completed = Threads.Atomic{Int}(0)
+    Threads.@threads for sim_ix in 1:nreps
         _run_quick_non_spatial_sim_rep(def_params, sim_ix)
-        _print_progress!(completed_sims, sim_ix, nreps)
+        _print_sweep_progress!(num_completed, nreps)
     end
 
 end

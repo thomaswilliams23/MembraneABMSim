@@ -22,7 +22,6 @@ tiny_run_params(; sections...) = params_with(busy_params(insertion=(PP_bind_rate
     sections...)
 
 t_checkpoint_saved(path) = JLD2.load(path, "t")
-frame_time(output_dir, ix) = JLD2.load(joinpath("out", output_dir, "raw_data", "sys_data_$(ix).jld2"), "t")
 
 function run_tiny(params)
     M.run_sim(write_config(params); suppress_prints=true)
@@ -139,8 +138,6 @@ end
             M.run_sim(cfg; suppress_prints=true)
             return q, cfg, q.system.output_dir
         end
-        frame_names(output_dir) = sort(readdir(joinpath("out", output_dir, "raw_data")))
-        expected_names(ixs) = sort(["sys_data_$(i).jld2" for i in ixs])
 
         @testset "in place: the run is extended as if it had been run for longer" begin
             q, cfg, qo = fresh_run()

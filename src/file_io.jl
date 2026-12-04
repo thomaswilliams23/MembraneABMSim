@@ -121,20 +121,71 @@ end
 
 
 """
-    set_t_max_in_config_file!(path::String, t_max::Float64)
+    config_value_pattern(key::String) :: Regex
 
-Sets `system.t_max` in the config JSON at `path`, by editing just that number in the text, so the
-rest of the file (formatting, key order, any other keys) is left as it was.
+Matches a `"key": <value>` entry in JSON text, where the value is a number or a string, and
+captures the `"key": ` part.
 """
-function set_t_max_in_config_file!(path::String, t_max::Float64)
-    config_str = read(path, String)
-    t_max_pattern = r"(\"t_max\"\s*:\s*)-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?"
-    num_matches = length(collect(eachmatch(t_max_pattern, config_str)))
-    if num_matches != 1
-        error("Expected exactly one numeric \"t_max\" entry in $path, found $num_matches.")
+function config_value_pattern(key::String) :: Regex
+    if !occursin(r"^\w+$", key)
+        error("Config keys edited as text must be plain words, got \"$key\".")
     end
-    write(path, replace(config_str, t_max_pattern => SubstitutionString("\\g<1>$(t_max)")))
+    return Regex("(\"$key\"\\s*:\\s*)(?:-?\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?|\"(?:[^\"\\\\]|\\\\.)*\")")
+end
+
+
+"""
+    check_config_value_in_file(path::String, key::String)
+
+Errors unless the JSON file at `path` has exactly one `"key"` entry with a number or string
+value, i.e. unless `set_config_value_in_file!` can edit it.
+"""
+function check_config_value_in_file(path::String, key::String)
+    num_matches = count(_ -> true, eachmatch(config_value_pattern(key), read(path, String)))
+    if num_matches != 1
+        error("Expected exactly one \"$key\" entry with a number or string value in $path, found $num_matches.")
+    end
     return
+end
+
+
+"""
+    set_config_value_in_file!(path::String, key::String, value::Union{Real, AbstractString})
+
+Sets the one `"key"` entry in the JSON file at `path` to `value` (e.g. `system.t_max` in a config,
+or `default_config` in a sweep config), by editing just that value in the text, so the rest of the
+file (formatting, key order, any other keys) is left as it was. Errors unless there is exactly one
+such entry with a number or string value.
+"""
+function set_config_value_in_file!(path::String, key::String, value::Union{Real, AbstractString})
+    check_config_value_in_file(path, key)
+    pattern = config_value_pattern(key)
+    value_json = JSON3.write(value)
+    config_str = read(path, String)
+    write(path, replace(config_str, pattern => entry -> match(pattern, entry).captures[1] * value_json))
+    return
+end
+
+
+"""
+    ask_yes_no(question::String; non_interactive_hint::String="") :: Bool
+
+Prints `question` and reads answers from the command line until one is "y" or "n". Returns
+whether it is "y". If the session isn't interactive (e.g. a script or batch job, where there may be
+nobody to answer), errors instead of asking, adding `non_interactive_hint` (how to proceed without
+an answer) to the error message.
+"""
+function ask_yes_no(question::String; non_interactive_hint::String="") :: Bool
+    if !isinteractive()
+        error("This needs an answer at the command line, but the session isn't interactive: \"$question\" $non_interactive_hint")
+    end
+    println(question)
+    answer = readline()
+    while !(answer in ["y", "n"])
+        println("Please enter 'y' or 'n'")
+        answer = readline()
+    end
+    return answer == "y"
 end
 
 
@@ -155,13 +206,8 @@ function set_up_output_directory(out_dir_path::String; clear_existing_output::Bo
                 mkpath(raw_data_dir)
                 return
             else
-                println("CAUTION: there is already data in the output directory, $raw_data_dir. Do you want to delete this? (y/n)")
-                wipe_dir_yn = readline()
-                while !(wipe_dir_yn in ["y", "n"])
-                    println("Please enter 'y' or 'n'")
-                    wipe_dir_yn = readline()
-                end
-                if wipe_dir_yn == "y"
+                if ask_yes_no("CAUTION: there is already data in the output directory, $raw_data_dir. Do you want to delete this? (y/n)";
+                              non_interactive_hint="Pass clear_existing_output=true, or clear or change the output directory.")
                     println("Wiping output directory...")
                     rm(raw_data_dir; force=true, recursive=true)
                     mkpath(raw_data_dir)

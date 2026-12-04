@@ -271,6 +271,15 @@ end
 "number of output frames in `output_dir`"
 num_frames(output_dir::String) = count(f -> endswith(f, ".jld2"), readdir(joinpath("out", output_dir, "raw_data")))
 
+"the names of the output frame files in `output_dir`, sorted"
+frame_names(output_dir::String) = sort(readdir(joinpath("out", output_dir, "raw_data")))
+
+"the sorted names of the output frame files with indices `ixs`, to compare with `frame_names`"
+expected_names(ixs) = sort(["sys_data_$(i).jld2" for i in ixs])
+
+"the simulation time saved in output frame `ix` of `output_dir`"
+frame_time(output_dir::String, ix::Int) = JLD2.load(joinpath("out", output_dir, "raw_data", "sys_data_$(ix).jld2"), "t")
+
 """
     write_config(params) -> path
 

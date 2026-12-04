@@ -18,6 +18,7 @@ MembraneABMSim.run_sim("config/simulation/demo.json")   # output -> out/<system.
 MembraneABMSim.continue_sim("config/simulation/demo.json", 5.0)   # run a finished sim for longer -> out/demo_continued (in_place_yn=true extends the original run and edits its config's t_max)
 MembraneABMSim.make_membrane_movie("demo")
 MembraneABMSim.run_sweep("config/sweep/demo.json")
+MembraneABMSim.continue_sweep("config/sweep/demo.json", 5.0)   # continue every sim of a finished sweep (same keywords as continue_sim, plus run_serially_yn and default-config handling for in_place_yn=true)
 ```
 
 Tests:
