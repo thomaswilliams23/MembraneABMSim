@@ -120,3 +120,16 @@ function modify_params(params, param_path::String, param_val)
 end
 
 
+
+
+
+"""
+    _print_sweep_progress!(num_completed::Threads.Atomic{Int}, num_sims::Int)
+
+Counts one more simulation of a sweep as completed and prints how many have completed. The count
+is atomic, so this is safe to call from `Threads.@threads` loops.
+"""
+function _print_sweep_progress!(num_completed::Threads.Atomic{Int}, num_sims::Int)
+    n = Threads.atomic_add!(num_completed, 1) + 1
+    print("Completed $n of $num_sims simulations\r")
+end
