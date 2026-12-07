@@ -27,6 +27,27 @@ it is backend-specific.
 """
 function domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: Float64
 
+    if isnothing(params.system.domain_resize_rule) || params.system.domain_resize_rule == "added_area"
+        return compute_domain_scale_factor_from_added_area(state, params, t)
+    elseif params.system.domain_resize_rule == "continuous_growth"
+        return compute_domain_scale_factor_continuous_growth(state, params, t)
+    else
+        throw(ArgumentError("Invalid domain_resize_rule: $(params.system.domain_resize_rule)"))
+    end
+end
+
+
+"""
+    compute_domain_scale_factor_from_added_area(state::SimState, params::AllParams, t::Float64) :: Float64
+
+Returns the factor by which to scale each domain dimension this time step so that the membrane
+gains the area added by insertions (density * total increase in exposed nascent object area,
+read from the nascent added-area lookup tables). Returns exactly 1.0 if membrane growth is
+currently blocked (a hole is present) or no area was added. Only computes the factor; applying
+it is backend-specific.
+"""
+function compute_domain_scale_factor_from_added_area(state::SimState, params::AllParams, t::Float64) :: Float64
+
     #no growth while a hole is present
     if !state.allow_membrane_growth
         return 1.0
@@ -45,6 +66,20 @@ function domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: 
     prev_area = prod(state.grid_size.dims)
     scaled_added_area = added_area_this_timestep/params.system.density
     return sqrt((prev_area + scaled_added_area)/prev_area)
+end
+
+
+
+"""
+    compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams, t::Float64) :: Float64
+
+Computes the scale factor to apply to domain dimensions and agent positions to account for continuous growth, computed
+as the expected area added by insertions (weighted by density) in this timestep.
+"""
+function compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams, t::Float64) :: Float64
+
+    #TODO placeholder for now - just return 1.0 (no growth)
+    return 1.0
 end
 
 
