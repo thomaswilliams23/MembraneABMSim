@@ -2,6 +2,75 @@
 
 
 """
+    initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng(), clear_existing_output::Bool=false, suppress_prints::Bool=false) :: SimState
+
+Builds the nascent lookups and initialises the system on the device given by the params,
+returning a `SimState` ready for `step!`. Sets up the output directory but writes no state.
+"""
+function initialise_sim(params::AllParams; rng::AbstractRNG=Random.default_rng(), clear_existing_output::Bool=false, suppress_prints::Bool=false)
+
+    #determine device to use
+    device = resolve_device(params; suppress_prints=suppress_prints)
+
+    #build nascent lookups for speed
+    nascent_added_area_lookup = build_nascent_added_area_lookup(params)
+    effective_rad_incs, ideal_dist_incs = compute_nascent_incs(params)
+
+    #initialise the system (device-specific)
+    if device == "cpu"
+        (
+            agents,
+            grid_size,
+            grid,
+            system_flat_cpu,
+            t
+        ) = initialise_system_cpu(params; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendCPU()
+    else
+        (
+            tether_and_nascent_kernel,
+            rescale_kernel,
+            force_kernel,
+            agents,
+            grid_size,
+            grid,
+            system_flat_cpu,
+            all_data_gpu,
+            grid_size_gpu,
+            params_gpu
+        ) = initialise_system_gpu(params, ka_backend(device); clear_existing_output=clear_existing_output, suppress_prints=suppress_prints, rng=rng)
+        backend = SimBackendGPU(force_kernel, tether_and_nascent_kernel, rescale_kernel, all_data_gpu, grid_size_gpu, params_gpu,
+                                Float32.(effective_rad_incs), Float32.(ideal_dist_incs))
+        t = 0.0     #the GPU backend only supports random initialisation
+    end
+
+    #only permit the membrane to grow if no holes are present - checked at every grid sync. A run
+    #continued from a checkpoint checks now: run_sim syncs the grid before writing every output
+    #frame, so this restores the value the run that wrote the checkpoint had at that point
+    allow_membrane_growth = true
+    if params.init.method == "from_checkpoint"
+        allow_membrane_growth = !membrane_contains_hole(agents, grid_size, params)
+    end
+
+    return SimState(
+        agents,
+        grid_size,
+        grid,
+        system_flat_cpu,
+        backend,
+        nascent_added_area_lookup,
+        effective_rad_incs,
+        ideal_dist_incs,
+        allow_membrane_growth,
+        0,
+        max_steps_between_grid_sync(params),
+        rng,
+        t
+    )
+end
+
+
+"""
     initialise_system(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false)
 
 Initialises a simulation based on the parameter structure passed in. Depending on the initialisation
@@ -12,7 +81,8 @@ Output:
     agents::AllAgents,
     grid_size::GridSize,
     grid::SimGrid,
-    system_flat::AllAgentsFlat
+    system_flat::AllAgentsFlat,
+    t::Float64      # simulation time of the initial state: 0, or the time restored from a checkpoint
 )
 
 """
@@ -22,6 +92,7 @@ function initialise_system_cpu(params::AllParams; clear_existing_output::Bool=fa
     set_up_output_directory(params.system.output_dir; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints)
 
     # decide which initialisation to use
+    t = 0.0
     if params.init.method == "random"
         if !suppress_prints
             println("Initialising model with random distribution of agents...")
@@ -36,14 +107,14 @@ function initialise_system_cpu(params::AllParams; clear_existing_output::Bool=fa
         if !suppress_prints
             println("Initialising model by continuing from checkpoint...")
         end
-        agents, grid_size, grid, system_flat_cpu = initialise_system_from_checkpoint(params; suppress_prints=suppress_prints)
+        agents, grid_size, grid, system_flat_cpu, t = initialise_system_from_checkpoint(params; suppress_prints=suppress_prints, rng=rng)
     else
         #TODO: implement other initialisation methods?
         error("Initialisation type $(params.init.method) not recognised.")
     end
 
     # return the initialised model
-    return (agents, grid_size, grid, system_flat_cpu)
+    return (agents, grid_size, grid, system_flat_cpu, t)
 end
 
 
@@ -803,11 +874,27 @@ end
 
 
 """
-    initialise_system_from_checkpoint(params::AllParams; suppress_prints::Bool=false)
+    initialise_system_from_checkpoint(params::AllParams; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
 Initialises the simulation system by loading from a checkpoint file specified in the parameters.
+Also restores the simulation time and the RNG state saved in the checkpoint: the RNG state is
+copied into `rng` in place (overriding any seed), and the time is returned. Checkpoints written
+before these were saved still load, with a warning:
+- no saved time: the time is taken as `system.t_max` of the run that wrote the checkpoint (from its
+  config copy, see `checkpoint_end_time_from_config`), i.e. the checkpoint is assumed to be that
+  run's final frame; if that config can't be found, the time starts from 0.
+- no saved RNG state: `rng` is left as it is.
+
+Output:
+(
+    agents::AllAgents,
+    grid_size::GridSize,
+    grid::SimGrid,
+    system_flat::AllAgentsFlat,
+    t::Float64
+)
 """
-function initialise_system_from_checkpoint(params::AllParams; suppress_prints::Bool=false)
+function initialise_system_from_checkpoint(params::AllParams; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #initialise the system
     grid_size, grid = initialise_grid(params)
@@ -819,7 +906,31 @@ function initialise_system_from_checkpoint(params::AllParams; suppress_prints::B
     if !suppress_prints
         println("Loading checkpoint file from: $(params.init.checkpoint_file)")
     end
-    @load params.init.checkpoint_file agents dims
+    saved = JLD2.load(params.init.checkpoint_file)
+    agents = saved["agents"]
+    dims = saved["dims"]
+
+    #restore the simulation time; if it wasn't saved, fall back to the end time of the run that
+    #wrote the checkpoint, or to 0 if that can't be found
+    if haskey(saved, "t")
+        t = saved["t"]
+    else
+        t_end = checkpoint_end_time_from_config(params.init.checkpoint_file)
+        if isnothing(t_end)
+            t = 0.0
+            @warn "Checkpoint file $(params.init.checkpoint_file) has no saved simulation time, and no config with t_max was found for the run that wrote it; the simulation time will restart from 0."
+        else
+            t = t_end
+            @warn "Checkpoint file $(params.init.checkpoint_file) has no saved simulation time; assuming it is the final frame of the run that wrote it, so using that run's t_max = $(t_end) as the simulation time."
+        end
+    end
+
+    #restore the RNG state in place (overriding any seed), or leave the RNG as it is if it wasn't saved
+    if haskey(saved, "rng")
+        copy!(rng, saved["rng"])
+    else
+        @warn "Checkpoint file $(params.init.checkpoint_file) has no saved RNG state; the random stream will not continue that of the checkpointed run."
+    end
 
     #set grid dimensions
     grid_size.dims = dims
@@ -839,7 +950,7 @@ function initialise_system_from_checkpoint(params::AllParams; suppress_prints::B
     put_grid_in_sorted_order!(grid_size, grid, system_flat_cpu)
     grid_size.num_agents_changed = false
 
-    return (agents, grid_size, grid, system_flat_cpu)
+    return (agents, grid_size, grid, system_flat_cpu, t)
 end
 
 

@@ -4,40 +4,42 @@
     build_sim_dict(sweep_config::SweepParams)
 
 Helper function to build a dictionary of simulation parameter combinations for a given sweep configuration.
+If `sweep_config.continue_from_sweep_config` is set, this sweep continues that earlier sweep: each simulation's
+`init/checkpoint_file` is set to the final frame of the matching simulation in the earlier sweep.
 """
 function build_sim_dict(sweep_config::SweepParams)
-    
+
     #calculate number of parameter combinations
     param_array_size = vcat([length(sweep_param.values) for (_,sweep_param) in sweep_config.sweep_params], [sweep_config.num_reps])
     num_param_combs = prod(param_array_size)
 
-    #check if resuming from checkpoint and that the checkpoint sweep matches
-    running_from_checkpoint_yn = false
-    checkpoint_config = nothing
+    #check if continuing an earlier sweep and that the earlier sweep matches
+    continuing_sweep_yn = false
+    continued_sweep_config = nothing
     final_ix = nothing
-    if !isnothing(sweep_config.checkpoint_sweep_config)
-        checkpoint_config = parse_sweep_config(sweep_config.checkpoint_sweep_config)
+    if !isnothing(sweep_config.continue_from_sweep_config)
+        continued_sweep_config = parse_sweep_config(sweep_config.continue_from_sweep_config)
 
         #check compatibility
-        @assert sweep_config.num_reps <= checkpoint_config.num_reps "Not enough checkpoint replicates to resume from"
-        @assert length(sweep_config.sweep_params) == length(checkpoint_config.sweep_params) "Sweep parameters do not match checkpoint sweep"
+        @assert sweep_config.num_reps <= continued_sweep_config.num_reps "Not enough replicates in the sweep being continued"
+        @assert length(sweep_config.sweep_params) == length(continued_sweep_config.sweep_params) "Sweep parameters do not match the sweep being continued"
         for (param_key, param_vals) in sweep_config.sweep_params
-            @assert haskey(checkpoint_config.sweep_params, param_key) "Sweep parameters do not match checkpoint sweep"
-            @assert length(param_vals.values) == length(checkpoint_config.sweep_params[param_key].values) "Sweep parameter values do not match checkpoint sweep"
+            @assert haskey(continued_sweep_config.sweep_params, param_key) "Sweep parameters do not match the sweep being continued"
+            @assert length(param_vals.values) == length(continued_sweep_config.sweep_params[param_key].values) "Sweep parameter values do not match the sweep being continued"
             for (i, val) in enumerate(param_vals.values)
                 if typeof(val)==Float64 || typeof(val)==Float32
-                    @assert isapprox(val, checkpoint_config.sweep_params[param_key].values[i]) "Sweep parameter values do not match checkpoint sweep"
+                    @assert isapprox(val, continued_sweep_config.sweep_params[param_key].values[i]) "Sweep parameter values do not match the sweep being continued"
                 else
-                    @assert val == checkpoint_config.sweep_params[param_key].values[i] "Sweep parameter values do not match checkpoint sweep"
+                    @assert val == continued_sweep_config.sweep_params[param_key].values[i] "Sweep parameter values do not match the sweep being continued"
                 end
             end
         end
 
-        #get the final time index from the checkpoint config
-        def_config = parse_config(checkpoint_config.default_config)
-        final_ix = Int(def_config.system.t_max / def_config.system.vis_dt)
+        #get the final time index from the default config of the sweep being continued
+        def_config = parse_config(continued_sweep_config.default_config)
+        final_ix = round(Int, def_config.system.t_max / def_config.system.vis_dt)
 
-        running_from_checkpoint_yn = true
+        continuing_sweep_yn = true
     end
 
     #build the simulation dictionary
@@ -67,9 +69,9 @@ function build_sim_dict(sweep_config::SweepParams)
         #TODO: this assumes the default config has a seed parameter set
         param_vals_this_sim["system/seed"] = ix
 
-        #if the sweep is being resumed from a checkpoint, set the checkpoint file path for this sim
-        if running_from_checkpoint_yn
-            checkpoint_file_path = joinpath("out", checkpoint_config.output_base_dir, sim_path_name, "raw_data/sys_data_$(final_ix).jld2")
+        #if continuing an earlier sweep, this sim starts from the final frame of its counterpart in that sweep
+        if continuing_sweep_yn
+            checkpoint_file_path = joinpath("out", continued_sweep_config.output_base_dir, sim_path_name, "raw_data/sys_data_$(final_ix).jld2")
             param_vals_this_sim["init/checkpoint_file"] = checkpoint_file_path
         end
 

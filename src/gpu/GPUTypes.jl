@@ -1,9 +1,9 @@
 """
-    ParamsCUDA
+    ParamsGPU
 
 Immutable struct holding simulation parameters required by the GPU for force calculations.
 """
-struct ParamsCUDA
+struct ParamsGPU
     dt::Float32
     OmpA_radius::Float32
     OmpCF_radius::Float32
@@ -29,44 +29,50 @@ end
 
 
 """
-    GridSizeCUDA
+    GridSizeGPU
 
 Mutable struct holding grid size and agent count information for GPU computations. Lives on CPU and updates every timestep.
+`scale_residual` is the domain scaling not yet applied to the device positions because of Float32 rounding
+(see `float32_scale_factor`); it starts at 1.0.
 """
-mutable struct GridSizeCUDA
+mutable struct GridSizeGPU
     dims::SVector{2, Float32}
     num_cells::SVector{2, Int}
     tot_num_cells::Int
     num_agents::Int
+    scale_residual::Float64
 end
 
 
 
 """
-    AllDataCUDA
+    AllDataGPU{FV, IV}
 
 Mutable struct aggregating all vector data required by the GPU for force calculations, including agent and grid data.
-Lives on GPU.
+Lives on GPU. `FV` and `IV` are the device's concrete Float32 and Int vector types (e.g.
+`MtlVector{Float32, Metal.PrivateStorage}`), inferred from the arrays it is built with, so field access stays
+type-stable whichever device it is on.
 """
-mutable struct AllDataCUDA
+mutable struct AllDataGPU{FV<:AbstractVector{Float32}, IV<:AbstractVector{Int}}
     #these fields from AllAgentsFlat
-    positions::CuArray{Float32, 1, CUDA.DeviceMemory}
-    next_positions::CuArray{Float32, 1, CUDA.DeviceMemory}
-    effective_radii::CuArray{Float32, 1, CUDA.DeviceMemory}
-    identifiers::CuArray{Int, 1, CUDA.DeviceMemory}
-    tether_points::CuArray{Float32, 1, CUDA.DeviceMemory}
-    agg_dist_since_grid_sync::CuArray{Float32, 1, CUDA.DeviceMemory}
-    nascent_to_inserting_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
-    nascent_to_substrate_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
-    substrate_inserting_ideal_dists::CuArray{Float32, 1, CUDA.DeviceMemory}
+    positions::FV
+    next_positions::FV
+    effective_radii::FV
+    identifiers::IV
+    tether_points::FV
+    agg_dist_since_grid_sync::FV
+    nascent_to_inserting_ixs::IV
+    nascent_to_substrate_ixs::IV
+    substrate_inserting_ideal_dists::FV
 
     #these fields from SimGrid
-    coords_to_z_ix::CuArray{Int, 1, CUDA.DeviceMemory}
-    z_ix_to_coords::CuArray{Int, 1, CUDA.DeviceMemory}
-    agent_cell_z_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
-    num_agents_in_cell::CuArray{Int, 1, CUDA.DeviceMemory}
-    start_agents_in_cell::CuArray{Int, 1, CUDA.DeviceMemory}
+    coords_to_z_ix::IV
+    z_ix_to_coords::IV
+    agent_cell_z_ixs::IV
+    num_agents_in_cell::IV
+    start_agents_in_cell::IV
 
     #additional field for efficient updating when tethers form
-    newly_tethered_agent_ixs::CuArray{Int, 1, CUDA.DeviceMemory}
+    newly_tethered_sorted_ixs::IV
 end
+

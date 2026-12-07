@@ -35,7 +35,8 @@ end
 
 Everything that changes or is carried between steps of a simulation: the agents (struct and flat
 representations), the spatial grid, the backend, the precomputed nascent lookups, growth and
-grid-sync bookkeeping, and the random number generator.
+grid-sync bookkeeping, the random number generator, and the simulation time `t` (the end of
+the last completed step).
 """
 mutable struct SimState{B<:AbstractSimBackend, R<:AbstractRNG}
     agents::AllAgents
@@ -50,4 +51,5 @@ mutable struct SimState{B<:AbstractSimBackend, R<:AbstractRNG}
     steps_since_grid_sync::Int
     max_steps_between_grid_sync::Int
     rng::R
+    t::Float64
 end

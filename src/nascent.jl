@@ -54,3 +54,38 @@ function update_nascent_OMP!(nascent_OMP::NascentOMPAgent, effective_rad_incs::S
     nascent_OMP.effective_radius += effective_rad_incs[agent_type_num]
     nascent_OMP.ideal_dist_from_inserting_agent += ideal_dist_incs[agent_type_num]
 end
+
+
+
+"""
+    compute_added_area(agents::AllAgents, params::AllParams, 
+                            nascent_added_area_lookup::NascentAddedAreaLookup, t::Float64)
+
+Helper function to compute the total area added this timestep from all nascent agents.
+"""
+function compute_added_area(agents::AllAgents, params::AllParams, 
+                            nascent_added_area_lookup::NascentAddedAreaLookup, t::Float64)
+
+    added_area_this_timestep = 0.0
+    for nascent_OMP in agents.nascent.nascent_OMP
+        time_since_insertion = t - nascent_OMP.arrival_time
+        time_ix = round(Int, time_since_insertion/params.system.dt) + 1
+        if nascent_OMP.OMP_type=="OmpA"
+            added_area_this_timestep += nascent_added_area_lookup.OmpA[time_ix]
+        elseif nascent_OMP.OMP_type=="OmpCF"
+            added_area_this_timestep += nascent_added_area_lookup.OmpCF[time_ix]
+        elseif nascent_OMP.OMP_type=="BamA"
+            added_area_this_timestep += nascent_added_area_lookup.BamA[time_ix]
+        elseif nascent_OMP.OMP_type=="LptD"
+            added_area_this_timestep += nascent_added_area_lookup.LptD[time_ix]
+        else
+            error("OMP type $(nascent_OMP.OMP_type) not recognised.")
+        end
+    end
+    for nascent_LPS in agents.nascent.nascent_LPS
+        time_since_insertion = t - nascent_LPS.arrival_time
+        time_ix = round(Int, time_since_insertion/params.system.dt) + 1
+        added_area_this_timestep += nascent_added_area_lookup.LPS[time_ix]
+    end
+    return added_area_this_timestep
+end

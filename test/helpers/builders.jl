@@ -271,6 +271,15 @@ end
 "number of output frames in `output_dir`"
 num_frames(output_dir::String) = count(f -> endswith(f, ".jld2"), readdir(joinpath("out", output_dir, "raw_data")))
 
+"the names of the output frame files in `output_dir`, sorted"
+frame_names(output_dir::String) = sort(readdir(joinpath("out", output_dir, "raw_data")))
+
+"the sorted names of the output frame files with indices `ixs`, to compare with `frame_names`"
+expected_names(ixs) = sort(["sys_data_$(i).jld2" for i in ixs])
+
+"the simulation time saved in output frame `ix` of `output_dir`"
+frame_time(output_dir::String, ix::Int) = JLD2.load(joinpath("out", output_dir, "raw_data", "sys_data_$(ix).jld2"), "t")
+
 """
     write_config(params) -> path
 
@@ -283,12 +292,13 @@ function write_config(params::M.AllParams)
 end
 
 """
-    state_from_frame(params, frame_path; t) -> (state, params)
+    state_from_frame(params, frame_path; rng=Xoshiro(0)) -> (state, params)
 
 Rebuilds a `SimState` from a saved output frame through the checkpoint initialisation, so a
-saved frame can be checked like a live state.
+saved frame can be checked like a live state. The frame's saved RNG state is restored into `rng`
+(an explicit RNG, so the global one is left alone).
 """
-function state_from_frame(params::M.AllParams, frame_path::String; t::Float64=0.0)
-    p = params_with(params; init=(method="from_checkpoint", checkpoint_file=frame_path, checkpoint_time=t))
-    return M.initialise_sim(p; suppress_prints=true), p
+function state_from_frame(params::M.AllParams, frame_path::String; rng::AbstractRNG=Xoshiro(0))
+    p = params_with(params; init=(method="from_checkpoint", checkpoint_file=frame_path))
+    return M.initialise_sim(p; rng=rng, suppress_prints=true), p
 end

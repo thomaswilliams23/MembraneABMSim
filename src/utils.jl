@@ -200,27 +200,6 @@ end
 
 
 """
-    copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)
-
-Decides whether to copy data back from the GPU to the CPU this time step: true if the next
-step writes visualisation output, or if a stalled BamA will attempt insertion on the next step.
-"""
-function copy_data_to_cpu_yn(BamA_agents::Vector{BamAAgent}, params::AllParams, t::Float64)
-
-    dt = params.system.dt
-    t_next = t + dt
-
-    #visualisation output on the next step
-    is_interval_step(t_next, params.system.vis_dt, dt) && return true
-
-    #a stalled BamA will attempt insertion on the next step
-    return is_interval_step(t_next, params.insertion.attempt_dt, dt) &&
-           any(BamA -> BamA.insertion_state == "stalled", BamA_agents)
-end
-
-
-
-"""
     fast_floor_int32(x::Float32):: Int32
 
 Efficiently computes the floor of a Float32 value and returns it as Int32. GPU-safe.

@@ -45,23 +45,30 @@ Output is written to structured sub-directories of `out`. Sweeps can be analysed
 
 ## Running tests:
 
-Unit tests live in `test/` (`runtests.jl` includes one file per source area, e.g. `test_utils.jl`, `test_forces.jl`). Run them from the repo root with:
+Tests live in `test/`, split into three tiers:
+
+- `test/fast/`: unit and component tests, `step!`, and short simulation runs.
+- `test/slow/`: statistical and physical sanity checks, and longer runs.
+- `test/gpu/`: CPU-vs-GPU agreement. A backend whose device isn't present is reported as skipped.
+
+Run the default tiers (fast and gpu, about a minute) from the repo root with:
 
 ```julia
 ]activate .
 ]test
 ```
 
-or `julia --project -e 'using Pkg; Pkg.test()'`. To run only some test files, name them (any of `"utils"`, `"forces"`, `"initialise"`):
+or `julia --project -e 'using Pkg; Pkg.test()'`. To run one tier (`"fast"`, `"slow"`, `"gpu"`, or `"all"` for every tier), or only some test files by name, pass `test_args`:
 
 ```sh
-julia --project -e 'using Pkg; Pkg.test(test_args=["forces"])'
+julia --project -e 'using Pkg; Pkg.test(test_args=["slow"])'
+julia --project -e 'using Pkg; Pkg.test(test_args=["biology", "step"])'
 ```
 
 Each test file can also be run on its own from a REPL (quick to repeat once the package has loaded):
 
 ```julia
-include("test/test_forces.jl")
+include("test/fast/test_step.jl")
 ```
 
 Please run the tests before merging into `dev`, and add tests alongside new or changed functions. Tests marked `@test_broken` document known issues; switch them to `@test` once fixed.

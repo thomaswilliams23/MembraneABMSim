@@ -1,5 +1,5 @@
-# GPU backends (src/metal/, src/cuda/, src/sim_state.jl) against the CPU and the brute-force
-# oracle. Every testset runs once per backend whose device is present; a missing device is
+# The GPU backend (src/gpu/, src/backend.jl) against the CPU and the brute-force oracle.
+# Every testset runs once per GPU device (Metal, CUDA) that is present; a missing device is
 # reported as skipped.
 #
 # Contracts: data copied to the device and back is unchanged; force steps on the device give the
@@ -7,7 +7,7 @@
 # the device run makes the same biological decisions as the CPU run and stays consistent.
 #
 # Only the backend-dispatched operations (step!, advance_positions!, copy_to_host!,
-# copy_to_device!, sync_grid!) are used, so the same code tests Metal and CUDA.
+# copy_to_device!, sync_grid!) are used, so the same test code covers both devices.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
 
@@ -116,6 +116,17 @@ const F32_POS_TOL = 10 * eps(Float32)
                 end
                 @test agent_counts(cpu).OmpA + agent_counts(cpu).LPS > 3 + 60     # it was busy (effectively certain, see busy_params)
                 @test isapprox(area(gpu), area(cpu); rtol=1e-5)
+            end
+
+            @testset "a newly tethered agent is tethered on the device at once" begin
+                # the device force kernel only applies the tether constraint to agents it knows are
+                # tethered, so a new tether must reach the device without waiting for a grid rebuild
+                p = quiet_params(OmpA=(tether_rate=1e9,), system=(max_steps_between_grid_sync=10^6,))
+                _, (gpu, ps) = twin_states(p, backend; OmpA=4, LPS=40, assembled=false)
+                @test !any(host_tethered_flags(gpu))
+                run_steps!(gpu, ps, 2)
+                @test count(host_tethered_flags(gpu)) == 4            # every OmpA tethered (effectively certain)
+                @test device_tethered_flags(gpu) == host_tethered_flags(gpu)
             end
 
             @testset "a new nascent LPS starts at its initial distance from its LptD" begin

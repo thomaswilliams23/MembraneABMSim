@@ -1,14 +1,15 @@
 """
-    initialise_system_CUDA(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false)
+    initialise_system_gpu(params::AllParams, ka::KernelAbstractions.Backend; clear_existing_output::Bool=false, suppress_prints::Bool=false)
 
-Initialises the simulation system using the CUDA GPU backend. Includes additional data 
-structures necessary for running the simulation with a GPU.
+Initialises the simulation system on the GPU given by the KernelAbstractions backend `ka` (e.g. `MetalBackend()`,
+`CUDABackend()`). Includes additional data structures necessary for running the simulation with a GPU.
 """
-function initialise_system_CUDA(params::AllParams; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
+function initialise_system_gpu(params::AllParams, ka::KernelAbstractions.Backend; clear_existing_output::Bool=false, suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
 
     #build the kernels
-    non_force_position_kernel = _non_force_position_kernel_CUDA!(CUDABackend())
-    force_kernel = _force_kernel_CUDA!(CUDABackend())
+    tether_and_nascent_kernel = _tether_and_nascent_kernel_gpu!(ka)
+    rescale_kernel = _rescale_kernel_gpu!(ka)
+    force_kernel = _force_kernel_gpu!(ka)
 
     # set up output directory structure
     set_up_output_directory(params.system.output_dir; clear_existing_output=clear_existing_output, suppress_prints=suppress_prints)
@@ -23,29 +24,31 @@ function initialise_system_CUDA(params::AllParams; clear_existing_output::Bool=f
             grid_size,
             grid,
             system_flat_cpu,
-            all_data_CUDA,
-            grid_size_CUDA,
-            params_CUDA
-        ) = initialise_system_random_CUDA(force_kernel, params; suppress_prints=suppress_prints, rng=rng)
+            all_data_gpu,
+            grid_size_gpu,
+            params_gpu
+        ) = initialise_system_random_gpu(force_kernel, params, ka; suppress_prints=suppress_prints, rng=rng)
     else
         #TODO: implement other initialisation methods?
         error("Initialisation type $(params.init.method) not recognised for this device.")
     end
 
     # return the initialised model
-    return (non_force_position_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, params_CUDA)
+    return (tether_and_nascent_kernel, rescale_kernel, force_kernel, agents, grid_size, grid, system_flat_cpu, all_data_gpu, grid_size_gpu, params_gpu)
 end
 
 
+
+
 """
-    run_equilibration_CUDA!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
-        all_data_CUDA::AllDataCUDA, grid_size_CUDA::GridSizeCUDA, force_kernel, params::AllParams, params_CUDA::ParamsCUDA, 
+    run_equilibration_gpu!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
+        all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU, force_kernel, params::AllParams, params_gpu::ParamsGPU, 
         equilibration_time::Float64; suppress_prints::Bool=false)
 
-Runs equilibration for a specified time using the CUDA GPU backend. Synchronises data between CPU and GPU as needed to update the grid and resolve forces.
+Runs equilibration for a specified time using a GPU backend. Synchronises data between CPU and GPU as needed to update the grid and resolve forces.
 """
-function run_equilibration_CUDA!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
-    all_data_CUDA::AllDataCUDA, grid_size_CUDA::GridSizeCUDA, force_kernel, params::AllParams, params_CUDA::ParamsCUDA, 
+function run_equilibration_gpu!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
+    all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU, force_kernel, params::AllParams, params_gpu::ParamsGPU, 
     equilibration_time::Float64; suppress_prints::Bool=false)
 
     #run equilibration
@@ -57,27 +60,27 @@ function run_equilibration_CUDA!(agents::AllAgents, grid_size::GridSize, grid::S
 
         if steps_since_grid_sync >= MAX_STEPS_BETWEEN_GRID_SYNC
 
-            copy_data_to_cpu_from_CUDA!(system_flat_cpu, agents, all_data_CUDA, grid_size_CUDA)
+            copy_data_to_cpu_from_gpu!(system_flat_cpu, agents, all_data_gpu, grid_size_gpu)
 
             rebuild_grid!(grid_size, grid, agents, params.force.sensing_radius)
             compile_flat_system_data_cpu!(system_flat_cpu, agents, grid_size, grid, params)
             put_grid_in_sorted_order!(grid_size, grid, system_flat_cpu)
 
-            copy_data_to_CUDA!(all_data_CUDA, grid_size_CUDA, system_flat_cpu, grid_size, grid)
+            copy_data_to_gpu!(all_data_gpu, grid_size_gpu, system_flat_cpu, grid_size, grid)
 
             steps_since_grid_sync = 0
         else
             steps_since_grid_sync += 1
         end
 
-        resolve_forces_CUDA!(
+        resolve_forces_gpu!(
             force_kernel, 
-            all_data_CUDA, 
-            grid_size_CUDA, 
-            params_CUDA
+            all_data_gpu, 
+            grid_size_gpu, 
+            params_gpu
         )
-        KernelAbstractions.synchronize(CUDABackend())
-        copyto!(all_data_CUDA.positions, all_data_CUDA.next_positions[1:2*grid_size_CUDA.num_agents])
+        synchronize_gpu(all_data_gpu)
+        copyto!(all_data_gpu.positions, all_data_gpu.next_positions[1:2*grid_size_gpu.num_agents])
         
         t += params.system.dt
 
@@ -91,7 +94,7 @@ function run_equilibration_CUDA!(agents::AllAgents, grid_size::GridSize, grid::S
     end
 
     #pass data back to CPU at end of equilibration (if we haven't already during the loop) so that positions and grid are up to date for any subsequent steps
-    copy_data_to_cpu_from_CUDA!(system_flat_cpu, agents, all_data_CUDA, grid_size_CUDA)
+    copy_data_to_cpu_from_gpu!(system_flat_cpu, agents, all_data_gpu, grid_size_gpu)
 
     if !suppress_prints
         println("\nEquilibration complete.")
@@ -103,16 +106,12 @@ end
 
 
 """
-    run_membrane_shrinkage_CUDA!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
-        all_data_CUDA::AllDataCUDA, grid_size_CUDA::GridSizeCUDA, force_kernel, params::AllParams, params_CUDA::ParamsCUDA; 
-        suppress_prints::Bool=false)
+    run_membrane_shrinkage_gpu!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU, force_kernel, params::AllParams, params_gpu::ParamsGPU; suppress_prints::Bool=false)
 
 Runs an iterative membrane shrinkage procedure to remove holes in the initial configuration. Shrinks the domain iteratively, equilibrating at each step, until holes are removed 
 or a maximum number of shrinkage rounds is reached.
 """
-function run_membrane_shrinkage_CUDA!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, 
-    all_data_CUDA::AllDataCUDA, grid_size_CUDA::GridSizeCUDA, force_kernel, params::AllParams, params_CUDA::ParamsCUDA; 
-    suppress_prints::Bool=false)
+function run_membrane_shrinkage_gpu!(agents::AllAgents, grid_size::GridSize, grid::SimGrid, system_flat_cpu::AllAgentsFlat, all_data_gpu::AllDataGPU, grid_size_gpu::GridSizeGPU, force_kernel, params::AllParams, params_gpu::ParamsGPU; suppress_prints::Bool=false)
 
     @assert !isnothing(params.system.max_hole_radius) "max_hole_radius must be specified in params.system to run membrane shrinkage."
 
@@ -155,10 +154,10 @@ function run_membrane_shrinkage_CUDA!(agents::AllAgents, grid_size::GridSize, gr
             #shrink the domain
             shrinkage_scale_factor = (1.0 - shrinkage_factor)
             apply_scale_factor!(agents, system_flat_cpu, grid_size, shrinkage_scale_factor) #<- this handles the CPU-side data
-            copy_data_to_CUDA!(all_data_CUDA, grid_size_CUDA, system_flat_cpu, grid_size, grid) #<- this copies the updated positions and dimensions to the GPU for equilibration
+            copy_data_to_gpu!(all_data_gpu, grid_size_gpu, system_flat_cpu, grid_size, grid) #<- this copies the updated positions and dimensions to the GPU for equilibration
 
             #equilibrate again
-            run_equilibration_CUDA!(agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, force_kernel, params, params_CUDA, shrinkage_equilibration_time; suppress_prints=true)
+            run_equilibration_gpu!(agents, grid_size, grid, system_flat_cpu, all_data_gpu, grid_size_gpu, force_kernel, params, params_gpu, shrinkage_equilibration_time; suppress_prints=true)
 
             shrinkage_round_num += 1
             membrane_contains_hole_yn = membrane_contains_hole(agents, grid_size, params)
@@ -176,23 +175,23 @@ end
 
 
 
-
 """
-    initialise_system_random_CUDA(force_kernel, params::AllParams)
+    initialise_system_random_gpu(force_kernel, params::AllParams, ka::KernelAbstractions.Backend)
 
-Initialises agents randomly within the domain and runs equilibration using CUDA GPU backend.
+Initialises agents randomly within the domain and runs equilibration on the GPU given by `ka`.
 """
-function initialise_system_random_CUDA(force_kernel, params::AllParams; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
+function initialise_system_random_gpu(force_kernel, params::AllParams, ka::KernelAbstractions.Backend; suppress_prints::Bool=false, rng::AbstractRNG=Random.default_rng())
+
     #initialise as per CPU version
     grid_size, grid = initialise_grid(params)
     system_flat_cpu = initialise_flat_cpu(params)
     agents = initialise_agents_random(grid_size, params; rng=rng)
 
-    #initialise CPU-bound CUDA data
-    grid_size_CUDA, params_CUDA = initialise_CPU_CUDA_data(grid_size, params)
+    #initialise CPU-bound GPU data
+    grid_size_gpu, params_gpu = initialise_gpu_host_data(grid_size, params)
 
     #initialise GPU-bound data
-    all_data_CUDA = initialise_GPU_CUDA_data(grid_size, params)
+    all_data_gpu = initialise_gpu_device_data(grid_size, params, ka)
     
     #build initial grid
     rebuild_grid!(grid_size, grid, agents, params.force.sensing_radius)
@@ -200,18 +199,18 @@ function initialise_system_random_CUDA(force_kernel, params::AllParams; suppress
     put_grid_in_sorted_order!(grid_size, grid, system_flat_cpu)
     grid_size.num_agents_changed = false
 
-    #copy data to CUDA GPU
-    copy_data_to_CUDA!(all_data_CUDA, grid_size_CUDA, system_flat_cpu, grid_size, grid)
-    copyto!(all_data_CUDA.next_positions, all_data_CUDA.positions[1:2*grid_size_CUDA.num_agents])
+    #copy data to GPU
+    copy_data_to_gpu!(all_data_gpu, grid_size_gpu, system_flat_cpu, grid_size, grid)
+    copyto!(all_data_gpu.next_positions, all_data_gpu.positions[1:2*grid_size_gpu.num_agents])
 
     #run equilibration
     if params.init.equilibration_time > 0.0
-        run_equilibration_CUDA!(agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, force_kernel, params, params_CUDA, params.init.equilibration_time; suppress_prints=suppress_prints)
+        run_equilibration_gpu!(agents, grid_size, grid, system_flat_cpu, all_data_gpu, grid_size_gpu, force_kernel, params, params_gpu, params.init.equilibration_time; suppress_prints=suppress_prints)
     end
 
     #optionally, shrink the domain to fit the agents after equilibration
     if params.init.shrink_to_size == true
-        run_membrane_shrinkage_CUDA!(agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, force_kernel, params, params_CUDA; suppress_prints=suppress_prints)
+        run_membrane_shrinkage_gpu!(agents, grid_size, grid, system_flat_cpu, all_data_gpu, grid_size_gpu, force_kernel, params, params_gpu; suppress_prints=suppress_prints)
     end
 
     #if specified, set all agents as assembled/tethered
@@ -219,22 +218,22 @@ function initialise_system_random_CUDA(force_kernel, params::AllParams; suppress
         assemble_all_agents!(agents, system_flat_cpu)
 
         #this will also change identifiers and tether points so copy across to GPU
-        copyto!(all_data_CUDA.identifiers, system_flat_cpu.identifiers[1:grid_size.num_agents])
-        copyto!(all_data_CUDA.tether_points, system_flat_cpu.tether_points[1:2*grid_size.num_agents])
+        copyto!(all_data_gpu.identifiers, system_flat_cpu.identifiers[1:grid_size.num_agents])
+        copyto!(all_data_gpu.tether_points, system_flat_cpu.tether_points[1:2*grid_size.num_agents])
     end
 
-    return (agents, grid_size, grid, system_flat_cpu, all_data_CUDA, grid_size_CUDA, params_CUDA)
+    return (agents, grid_size, grid, system_flat_cpu, all_data_gpu, grid_size_gpu, params_gpu)
 end
 
 
 
 
 """
-    initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
+    initialise_gpu_device_data(grid_size::GridSize, params::AllParams, ka::KernelAbstractions.Backend)
 
-Initialises GPU-bound data structures needed for running the simulation on a CUDA backend.
+Initialises GPU-bound data structures needed for running the simulation on the GPU given by `ka`.
 """
-function initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
+function initialise_gpu_device_data(grid_size::GridSize, params::AllParams, ka::KernelAbstractions.Backend)
 
     #first build the flat system data
     num_agents_init = (
@@ -252,27 +251,27 @@ function initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
     newly_tethered_buffer_size = 10
 
     #allocate memory on GPU
-    positions = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, 2*num_agents_init)
-    next_positions = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, 2*num_agents_init)
-    effective_radii = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, num_agents_init)
-    identifiers = CuArray{Int, 1, CUDA.DeviceMemory}(undef, num_agents_init)
-    tether_points = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, 2*num_agents_init)
-    agg_dist_since_grid_sync = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, num_agents_init)
+    positions = gpu_vector(ka, Float32, 2*num_agents_init)
+    next_positions = gpu_vector(ka, Float32, 2*num_agents_init)
+    effective_radii = gpu_vector(ka, Float32, num_agents_init)
+    identifiers = gpu_vector(ka, Int, num_agents_init)
+    tether_points = gpu_vector(ka, Float32, 2*num_agents_init)
+    agg_dist_since_grid_sync = gpu_vector(ka, Float32, num_agents_init)
 
-    nascent_to_inserting_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, nascent_buffer_size)
-    nascent_to_substrate_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, nascent_buffer_size)
-    substrate_inserting_ideal_dists = CuArray{Float32, 1, CUDA.DeviceMemory}(undef, nascent_buffer_size)
+    nascent_to_inserting_ixs = gpu_vector(ka, Int, nascent_buffer_size)
+    nascent_to_substrate_ixs = gpu_vector(ka, Int, nascent_buffer_size)
+    substrate_inserting_ideal_dists = gpu_vector(ka, Float32, nascent_buffer_size)
     
-    coords_to_z_ix = CuArray{Int, 1, CUDA.DeviceMemory}(undef, grid_size.tot_num_cells)
-    z_ix_to_coords = CuArray{Int, 1, CUDA.DeviceMemory}(undef, 2*grid_size.tot_num_cells)
-    agent_cell_z_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, num_agents_init)
-    num_agents_in_cell = CuArray{Int, 1, CUDA.DeviceMemory}(undef, grid_size.tot_num_cells)
-    start_agents_in_cell = CuArray{Int, 1, CUDA.DeviceMemory}(undef, grid_size.tot_num_cells)
+    coords_to_z_ix = gpu_vector(ka, Int, grid_size.tot_num_cells)
+    z_ix_to_coords = gpu_vector(ka, Int, 2*grid_size.tot_num_cells)
+    agent_cell_z_ixs = gpu_vector(ka, Int, num_agents_init)
+    num_agents_in_cell = gpu_vector(ka, Int, grid_size.tot_num_cells)
+    start_agents_in_cell = gpu_vector(ka, Int, grid_size.tot_num_cells)
 
-    newly_tethered_agent_ixs = CuArray{Int, 1, CUDA.DeviceMemory}(undef, newly_tethered_buffer_size)
+    newly_tethered_sorted_ixs = gpu_vector(ka, Int, newly_tethered_buffer_size)
 
     #package together
-    all_data_CUDA = AllDataCUDA(
+    all_data_gpu = AllDataGPU(
         positions,
         next_positions,
         effective_radii,
@@ -287,30 +286,31 @@ function initialise_GPU_CUDA_data(grid_size::GridSize, params::AllParams)
         agent_cell_z_ixs,
         num_agents_in_cell,
         start_agents_in_cell,
-        newly_tethered_agent_ixs
+        newly_tethered_sorted_ixs
     )
 
-    return all_data_CUDA
+    return all_data_gpu
 end
 
 
 """
-    initialise_CPU_CUDA_data(grid_size::GridSize, params::AllParams)
+    initialise_gpu_host_data(grid_size::GridSize, params::AllParams)
 
-Initialises CPU-bound data structures necessary for running the simulation on a CUDA backend.
+Initialises CPU-bound data structures necessary for running the simulation on a GPU backend.
 """
-function initialise_CPU_CUDA_data(grid_size::GridSize, params::AllParams)
+function initialise_gpu_host_data(grid_size::GridSize, params::AllParams)
 
-    #grid_size_CUDA object (pretty much an exact clone of the CPU version, but GPU safe and without the flags)
-    grid_size_CUDA = GridSizeCUDA(
+    #grid_size_gpu object (pretty much an exact clone of the CPU version, but GPU safe and without the flags)
+    grid_size_gpu = GridSizeGPU(
         Float32.(grid_size.dims),
         grid_size.num_cells,
         grid_size.tot_num_cells,
-        grid_size.num_agents
+        grid_size.num_agents,
+        1.0     #no scaling owed to the device positions yet
     )
 
-    #build the params CUDA struct (flat, hence passable to GPU)
-    params_CUDA = ParamsCUDA(
+    #build the params GPU struct (flat, hence passable to GPU)
+    params_gpu = ParamsGPU(
         Float32(params.system.dt),
         Float32(params.OmpA.radius),
         Float32(params.OmpCF.radius),
@@ -334,8 +334,8 @@ function initialise_CPU_CUDA_data(grid_size::GridSize, params::AllParams)
     )
 
     return (
-        grid_size_CUDA,
-        params_CUDA
+        grid_size_gpu,
+        params_gpu
     )
 
 end
