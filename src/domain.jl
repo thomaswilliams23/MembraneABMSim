@@ -30,7 +30,7 @@ function domain_scale_factor(state::SimState, params::AllParams, t::Float64) :: 
     if isnothing(params.system.domain_resize_rule) || params.system.domain_resize_rule == "added_area"
         return compute_domain_scale_factor_from_added_area(state, params, t)
     elseif params.system.domain_resize_rule == "continuous_growth"
-        return compute_domain_scale_factor_continuous_growth(state, params, t)
+        return compute_domain_scale_factor_continuous_growth(state, params)
     else
         throw(ArgumentError("Invalid domain_resize_rule: $(params.system.domain_resize_rule)"))
     end
@@ -54,34 +54,96 @@ function compute_domain_scale_factor_from_added_area(state::SimState, params::Al
     end
 
     #compute total added area this timestep
-    added_area_this_timestep = compute_added_area(state.agents, params, state.nascent_added_area_lookup, t)
+    added_agent_area_this_timestep = compute_added_area(state.agents, params, state.nascent_added_area_lookup, t)
 
     #no growth if no area added
     added_area_err = 1e-20
-    if added_area_this_timestep < added_area_err
+    if added_agent_area_this_timestep < added_area_err
         return 1.0
     end
 
     #scale both dimensions equally so the area grows by the added area (scaled by density)
     prev_area = prod(state.grid_size.dims)
-    scaled_added_area = added_area_this_timestep/params.system.density
-    return sqrt((prev_area + scaled_added_area)/prev_area)
+    tot_added_area = added_agent_area_this_timestep/params.system.density
+    return sqrt((prev_area + tot_added_area)/prev_area)
 end
 
 
 
 """
-    compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams, t::Float64) :: Float64
+    compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams) :: Float64
 
-Computes the scale factor to apply to domain dimensions and agent positions to account for continuous growth, computed
-as the expected area added by insertions (weighted by density) in this timestep.
+Computes the scale factor to apply to domain dimensions and agent positions to account for continuous growth, assuming
+a fixed rate of growth.
+
+_NOTE_: relies on the assumption that BAMs and Lpts are not added during simulation.
 """
-function compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams, t::Float64) :: Float64
+function compute_domain_scale_factor_continuous_growth(state::SimState, params::AllParams) :: Float64
+    
+    # get the steady state polypeptide density (count per area)
+    SS_polypeptides_per_area = compute_steady_state_polypeptide_density(params)
 
-    #TODO placeholder for now - just return 1.0 (no growth)
-    return 1.0
+    # some rate and geometry calculations
+    num_BAMs = params.init.num_BamA
+    num_LptDs = params.init.num_LptD
+
+    mean_OMP_radius = (params.OmpA.insertion_prob * params.OmpA.radius + params.OmpCF.insertion_prob * params.OmpCF.radius)
+    mean_OMP_area = (π / params.system.density) * (params.OmpA.insertion_prob * params.OmpA.radius^2 + params.OmpCF.insertion_prob * params.OmpCF.radius^2)
+    mean_OMP_assembly_time = mean_OMP_radius / params.insertion.OMP_assembly_rate
+
+    LPS_area = (π / params.system.density) * params.LPS.radius^2
+    total_mean_LPS_insertion_time = 1/params.LPS.arrival_rate + params.LPS.insertion_time
+    mean_LPS_insertion_rate = 1 / total_mean_LPS_insertion_time
+
+    # domain growth rate
+    total_mean_OMP_insertion_time = 1 / (params.insertion.PP_bind_rate * SS_polypeptides_per_area) + mean_OMP_assembly_time
+    mean_OMP_insertion_rate = 1/total_mean_OMP_insertion_time
+    domain_growth_rate = num_BAMs * mean_OMP_area * mean_OMP_insertion_rate + num_LptDs * LPS_area * mean_LPS_insertion_rate
+
+    # area added in a time step (includes scaling for density)
+    tot_added_area = params.system.dt * domain_growth_rate
+
+    # scale both dimensions equally so the area grows by the added area
+    prev_area = prod(state.grid_size.dims)
+    return sqrt((prev_area + tot_added_area)/prev_area)
 end
 
+
+"""
+    compute_steady_state_polypeptide_density(params::AllParams) :: Float64
+
+Computes the steady state polypeptide density (count per area) based on the parameters of the simulation.
+
+_NOTE_: relies on the assumption that BAMs and Lpts are not added during simulation.
+"""
+function compute_steady_state_polypeptide_density(params::AllParams) :: Float64
+    
+    # this formula is only robust if no BAMs and Lpts are added
+    @assert params.LptD.insertion_prob == 0.0 "Continuous growth scale factor computation assumes no LptD insertions."
+    @assert params.BamA.insertion_prob == 0.0 "Continuous growth scale factor computation assumes no BamA insertions."
+
+    ### compute the steady state polypeptide density (count per area) ------------
+    num_BAMs = params.init.num_BamA
+    num_LptDs = params.init.num_LptD
+
+    mean_OMP_radius = (params.OmpA.insertion_prob * params.OmpA.radius + params.OmpCF.insertion_prob * params.OmpCF.radius)
+    mean_OMP_area = (π / params.system.density) * (params.OmpA.insertion_prob * params.OmpA.radius^2 + params.OmpCF.insertion_prob * params.OmpCF.radius^2)
+    mean_OMP_assembly_time = mean_OMP_radius / params.insertion.OMP_assembly_rate
+
+    LPS_area = (π / params.system.density) * params.LPS.radius^2
+    total_mean_LPS_insertion_time = 1/params.LPS.arrival_rate + params.LPS.insertion_time
+    mean_LPS_insertion_rate = 1 / total_mean_LPS_insertion_time
+
+    # coefficients a, b, c, such that the steady state polypeptide density ρ satisfies a ρ^2 + b ρ + c = 0 
+    a = params.insertion.PP_bind_rate * (num_BAMs * mean_OMP_area + num_LptDs * mean_OMP_assembly_time * LPS_area * mean_LPS_insertion_rate)
+    b = num_BAMs * params.insertion.PP_bind_rate - params.insertion.PP_bind_rate * mean_OMP_assembly_time * params.insertion.PP_arrival_rate + num_LptDs * LPS_area * mean_LPS_insertion_rate
+    c = - params.insertion.PP_arrival_rate
+
+    # solve for the steady state polypeptide density
+    SS_polypeptides_per_area = (-b + sqrt(b^2 - 4*a*c)) / (2*a)
+
+    return SS_polypeptides_per_area
+end
 
 
 """
