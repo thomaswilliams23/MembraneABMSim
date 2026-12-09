@@ -6,6 +6,6 @@
         }
     },
     "num_reps": 10,
-    "default_config": "config/demo.json",
+    "default_config": "config/simulation/demo.json",
     "output_base_dir": "demo_sweep"
 }
