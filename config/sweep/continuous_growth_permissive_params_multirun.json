@@ -1,0 +1,7 @@
+{
+    "sweep_params": {
+    },
+    "num_reps": 16,
+    "default_config": "config/simulation/continuous_growth_permissive_params.json",
+    "output_base_dir": "continuous_growth_permissive_params_multirun"
+}

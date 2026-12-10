@@ -17,3 +17,9 @@ config/sweep/*
 
 !config/simulation/demo.json
 !config/sweep/demo.json
+
+!config/simulation/continuous_growth.json
+!config/sweep/continuous_growth_multirun.json
+
+!config/simulation/continuous_growth_permissive_params.json
+!config/sweep/continuous_growth_permissive_params_multirun.json
