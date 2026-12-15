@@ -1,4 +1,4 @@
-# Parameter sweeps (src/sweep.jl, src/main.jl, src/file_io.jl): build_sim_dict,
+# Parameter sweeps (src/sweep.jl, src/main.jl, src/continue.jl, src/file_io.jl): build_sim_dict,
 # make_config_this_sim, parse_sweep_config, run_sweep, continue_sweep
 #
 # Contracts: a sweep runs every combination of the swept values for every replicate, each with

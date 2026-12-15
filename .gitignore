@@ -10,10 +10,3 @@ TMP_*.jl
 
 #ignore workbooks
 workbooks/*
-
-#configs (aside from nominated ones)
-config/simulation/*
-config/sweep/*
-
-!config/simulation/demo.json
-!config/sweep/demo.json

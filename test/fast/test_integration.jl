@@ -1,4 +1,4 @@
-# Whole simulations through the public entry point (src/main.jl, src/file_io.jl): run_sim,
+# Whole simulations through the public entry point (src/main.jl, src/continue.jl, src/file_io.jl): run_sim,
 # write_system_state, copy_config_to_output_dir, restarting from a checkpoint, and continue_sim
 #
 # Contracts: a run writes one loadable frame per output interval plus the initial state, and a
