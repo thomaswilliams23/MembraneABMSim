@@ -51,7 +51,7 @@
     "force": {
         "OMP_OMP": {
             "type": "pure_repulsion",
-            "mu_rep": 0.025
+            "mu_rep": 0.1
         },
         "OMP_LPS": {
             "type": "attraction_repulsion",
