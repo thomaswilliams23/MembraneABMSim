@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-MembraneABMSim is an unregistered Julia package (Julia 1.13): a 2D agent-based model of the Gram-negative outer membrane. Agents are OMPs (OmpA, OmpCF, BamA, LptD) and LPS discs on a periodic domain. They interact through pairwise attraction-repulsion forces, and the membrane grows as BamA inserts new OMPs and LptD inserts new LPS.
+MembraneABMSim is an unregistered Julia package (Julia 1.13): a 2D agent-based model of the Gram-negative outer membrane. Agents are OMPs (OmpA, OmpCF, BamA, LptD) and LPS discs on a periodic domain. They interact through pairwise forces, with a force law (attraction-repulsion or pure repulsion) set per pair class (OMP-OMP, OMP-LPS, LPS-LPS) in `force`, and the membrane grows as BamA inserts new OMPs and LptD inserts new LPS.
 
 ## Commands
 
@@ -59,8 +59,8 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 
 **Compact identifiers** (`make_identifier` / `parse_identifier`, src/utils.jl) pack each agent's type, tethered flag, inserting/nascent state and nascent index into one Int for the flat arrays:
 - The sign means tethered.
-- Odd means OMP and even means LPS. The force code picks `mu_attr` using `id & 1`.
-- Inserting/nascent pairs are linked through `nascent_to_inserting_ixs` / `nascent_to_substrate_ixs`, which are excluded from each other's attraction-repulsion forces and instead feel `compute_inserting_substrate_force`.
+- Odd means OMP and even means LPS. The force code picks each pair's force law using `id & 1`: `resolve_pair_laws` (src/forces.jl) turns the config's `ForceSpec`s into a tuple of `PairLaw`s once per step, indexed by the number of OMPs in the pair + 1, and `compute_interaction_force` maps a law to its pairwise force function.
+- Inserting/nascent pairs are linked through `nascent_to_inserting_ixs` / `nascent_to_substrate_ixs`, which are excluded from each other's interaction forces and instead feel `compute_inserting_substrate_force`.
 
 **Two backends**, chosen by `system.device` ("cpu", "metal" or "cuda"):
 - CPU (`SimBackendCPU`): src/forces.jl, src/initialise.jl.

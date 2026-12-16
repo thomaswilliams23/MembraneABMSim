@@ -1,6 +1,6 @@
 {
     "sweep_params": {
-        "force/mu_attr_LPS_LPS": {
+        "force/LPS_LPS/mu_attr": {
             "short_name": "mu_attr_LPS_LPS",
             "values": [0.01, 0.1, 0.5]
         }

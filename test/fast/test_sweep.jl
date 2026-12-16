@@ -25,7 +25,7 @@ end
 
 # a tiny sweep (2 swept values x 2 replicates, frames 0:2), run; its default config and sweep
 # config each sit in their own temporary directory, so copies made next to them are cleaned up
-const TINY_SWEEP = Dict("force/mu_rep" => ("murep", [0.04, 0.06]))
+const TINY_SWEEP = Dict("force/LPS_LPS/mu_rep" => ("murep", [0.04, 0.06]))
 function run_tiny_sweep()
     default = params_with(quiet_params();
         init=(method="random", num_OmpA=2, num_OmpCF=1, num_LptD=1, num_BamA=1, num_LPS=10, equilibration_time=0.0),
@@ -57,12 +57,12 @@ end
 @testset "sweep" begin
 
     @testset "build_sim_dict: every combination, every replicate, unique seeds" begin
-        sweep = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.5]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
+        sweep = Dict("force/LPS_LPS/mu_attr" => ("muLL", [0.1, 0.5]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
         cfg = M.parse_sweep_config(write_sweep_config(sweep, 2, DEMO_CONFIG, mktempdir()))
         sims = M.build_sim_dict(cfg)
 
         @test length(sims) == 2 * 3 * 2
-        combos = [(c["force/mu_attr_LPS_LPS"], c["insertion/attempt_dt"]) for c in values(sims)]
+        combos = [(c["force/LPS_LPS/mu_attr"], c["insertion/attempt_dt"]) for c in values(sims)]
         @test sort(unique(combos)) == sort([(a, b) for a in [0.1, 0.5] for b in [0.1, 0.2, 0.3]])
         @test all(count(==(c), combos) == 2 for c in unique(combos))      # one per replicate
         @test allunique(c["system/seed"] for c in values(sims))
@@ -71,7 +71,7 @@ end
         base = M.parse_config(DEMO_CONFIG)
         for (path, changes) in sims
             q = M.make_config_this_sim(base, changes, joinpath("sweep_out", path))
-            @test q.force.mu_attr_LPS_LPS == changes["force/mu_attr_LPS_LPS"]
+            @test q.force.LPS_LPS.mu_attr == changes["force/LPS_LPS/mu_attr"]
             @test q.insertion.attempt_dt == changes["insertion/attempt_dt"]
             @test q.system.seed == changes["system/seed"]
             @test q.system.output_dir == joinpath("sweep_out", path)
@@ -83,7 +83,7 @@ end
             init=(method="random", num_OmpA=2, num_OmpCF=1, num_LptD=1, num_BamA=1, num_LPS=10, equilibration_time=0.0),
             system=(t_max=0.002, vis_dt=0.001, seed=1))
         base_dir = mktempdir()
-        sweep = Dict("force/mu_rep" => ("murep", [0.04, 0.06]))
+        sweep = Dict("force/LPS_LPS/mu_rep" => ("murep", [0.04, 0.06]))
         cfg_path = write_sweep_config(sweep, 2, write_config(default), base_dir)
         M.run_sweep(cfg_path; run_serially_yn=true)
 
@@ -93,13 +93,13 @@ end
             sim_out = joinpath(base_dir, path)
             @test num_frames(sim_out) == 3
             saved = M.parse_config(joinpath("out", sim_out, "config.json"))
-            @test saved.force.mu_rep == changes["force/mu_rep"]
+            @test saved.force.LPS_LPS.mu_rep == changes["force/LPS_LPS/mu_rep"]
             @test saved.system.seed == changes["system/seed"]
         end
     end
 
     @testset "continuing an earlier sweep" begin
-        sweep = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.5]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
+        sweep = Dict("force/LPS_LPS/mu_attr" => ("muLL", [0.1, 0.5]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
         earlier_default = write_config(params_with(quiet_params(); system=(t_max=2.0, vis_dt=0.5)))
         earlier_base = "earlier_sweep"
         earlier = write_sweep_config(sweep, 3, earlier_default, earlier_base)
@@ -128,9 +128,9 @@ end
 
         # the continuing sweep must match the earlier one and need no more replicates than it has
         @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(sweep, 4)))
-        other_values = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.6]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
+        other_values = Dict("force/LPS_LPS/mu_attr" => ("muLL", [0.1, 0.6]), "insertion/attempt_dt" => ("adt", [0.1, 0.2, 0.3]))
         @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(other_values, 2)))
-        other_params = Dict("force/mu_attr_LPS_LPS" => ("muLL", [0.1, 0.5]))
+        other_params = Dict("force/LPS_LPS/mu_attr" => ("muLL", [0.1, 0.5]))
         @test_throws AssertionError M.build_sim_dict(M.parse_sweep_config(continue_from(other_params, 2)))
     end
 

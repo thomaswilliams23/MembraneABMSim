@@ -3,7 +3,8 @@
 #
 # Contracts: diffusion is unbiased, isotropic and linear in time, with mean squared displacement
 # proportional to temperature; a pair of agents settles at contact (where the force vanishes)
-# whether started apart or overlapping; a random packing equilibrates out of the hard core with
+# whether started apart or overlapping; under pure repulsion a pair is pushed out to the cutoff
+# and then left alone; a random packing equilibrates out of the hard core with
 # no attraction, and without deep overlaps with attraction weak enough that check_params is silent.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
@@ -63,6 +64,24 @@ end
         end
     end
 
+    @testset "pure repulsion: a pair is pushed out to the cutoff, then left alone" begin
+        p = quiet_params(system=(dt=1e-3,), force=pure_OMP_OMP_repulsion)
+        contact = 2 * type_radius(p, "OmpCF")
+        cutoff = contact + p.force.sensing_radius
+
+        # started overlapping, the pair does not settle at contact but separates to the cutoff
+        state, ps = build_state(p; OmpCF=[(0.75, 0.75), (0.75 + 0.85contact, 0.75)], L=1.5)
+        run_steps!(state, ps, 20_000)
+        a, b = all_agents(state)
+        @test M.shortest_distance(a.position, b.position, state.grid_size.dims) >= 0.99cutoff
+
+        # started beyond the cutoff, neither agent moves
+        state, ps = build_state(p; OmpCF=[(0.75, 0.75), (0.75 + 1.05cutoff, 0.75)], L=1.5)
+        before = positions_by_index(state)
+        run_steps!(state, ps, 1_000)
+        @test positions_by_index(state) == before
+    end
+
     @testset "random packing equilibrates without deep overlaps" begin
         # closest pair, as a fraction of its contact distance
         function closest_pair(state, ps)
@@ -75,13 +94,13 @@ end
                      run_steps!(sp[1], sp[2], 10_000); sp)
 
         # without attraction, every pair is pushed out of the hard core
-        state, ps = settle(quiet_params(force=(mu_attr_LPS_LPS=0.0, mu_attr_OMP_LPS=0.0, mu_attr_OMP_OMP=0.0)))
+        state, ps = settle(quiet_params(force=no_attraction))
         @test closest_pair(state, ps) >= ps.force.rho
         @test consistency_errors(state, ps) == String[]
 
         # with attraction in the range check_params accepts, neighbours can squeeze a pair a little
         # way into the hard core (the repulsion there is capped), but never deeply
-        p = quiet_params(force=(mu_attr_LPS_LPS=0.3, mu_attr_OMP_LPS=0.025, mu_attr_OMP_OMP=0.025))
+        p = quiet_params(force=(LPS_LPS=(mu_attr=0.3,), OMP_LPS=(mu_attr=0.025,), OMP_OMP=(mu_attr=0.025,)))
         @test_logs M.check_params(p)
         state, ps = settle(p)
         @test closest_pair(state, ps) >= 0.95 * ps.force.rho

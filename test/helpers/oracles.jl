@@ -7,14 +7,14 @@
 # the tether radius are rejected). If that rule changes, update `expected_displacements`.
 
 """
-    mu_attr_for(params, a, b)
+    force_spec_for(params, a, b)
 
-Attraction strength for the pair: OMP-OMP, OMP-LPS or LPS-LPS.
+The configured force law for the pair, from the agents' types: OMP-OMP, OMP-LPS or LPS-LPS.
 """
-function mu_attr_for(params::M.AllParams, a, b)
+function force_spec_for(params::M.AllParams, a, b)
     n_OMP = is_OMP(a) + is_OMP(b)
-    return n_OMP == 2 ? params.force.mu_attr_OMP_OMP :
-           n_OMP == 1 ? params.force.mu_attr_OMP_LPS : params.force.mu_attr_LPS_LPS
+    return n_OMP == 2 ? params.force.OMP_OMP :
+           n_OMP == 1 ? params.force.OMP_LPS : params.force.LPS_LPS
 end
 
 """
@@ -38,8 +38,8 @@ end
     brute_force_forces(state, params) -> Dict(agent index => force)
 
 Net force on every agent by summing the pairwise force over *all* other agents (no grid): the
-attraction-repulsion force with everyone except an insertion partner, plus the insertion
-spring force with the partner.
+interaction force for the pair's class (OMP-OMP, OMP-LPS or LPS-LPS) with everyone except an
+insertion partner, plus the insertion spring force with the partner.
 """
 function brute_force_forces(state::M.SimState, params::M.AllParams)
     as = all_agents(state)
@@ -51,8 +51,8 @@ function brute_force_forces(state::M.SimState, params::M.AllParams)
         F = SVector(0.0, 0.0)
         for b in as
             (b === a || b === partner) && continue
-            F += M.compute_attr_rep_force(a.position, current_radius(params, a), b.position, current_radius(params, b),
-                    dims, f.sensing_radius, mu_attr_for(params, a, b), f.mu_rep, f.max_repulsion, f.rho, f.k_C)
+            F += M.compute_interaction_force(M.pair_law(force_spec_for(params, a, b)),
+                    a.position, current_radius(params, a), b.position, current_radius(params, b), dims, f)
         end
         if !isnothing(partner)
             F += M.compute_inserting_substrate_force(a.position, partner.position, dims, ideal,

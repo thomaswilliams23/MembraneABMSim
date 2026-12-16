@@ -340,21 +340,44 @@ Controls the OMP insertion process, including the nascent-inserting force.
 
 ### `force`
 
-Controls attraction-repulstion forces and diffusion.
+Controls the pairwise interaction forces between agents, and diffusion. Each pair class (`OMP_OMP`, `OMP_LPS`, `LPS_LPS`) has its own force law (see the next table), which may differ between classes. The remaining keys are shared by all pair classes.
 
 | Key | Type | Description |
 |-----|------|-------------|
 | `temperature` | float | Controls the extent of explicit diffusion (Brownian motion); set to 0.0 for no Brownian motion (**note:** if setting `temperature` to greater than zero, you must specify the `diffusion_mode` to be `"LPS_only"`) |
 | `diffusion_mode` | string (optional) | Specifies which agents undergo explicit diffusion (Brownian motion) (**note:** `"LPS_only"` is the only currently supported mode for diffusion if you set `temperature` to be greater than zero) |
-| `mu_rep` | float | Repulsion coefficient for attraction-repulsion force |
-| `mu_attr_OMP_OMP` | float | Attraction coefficient between OMP agents |
-| `mu_attr_OMP_LPS` | float | Attraction coefficient between OMP and LPS agents |
-| `mu_attr_LPS_LPS` | float | Attraction coefficient between LPS agents |
+| `OMP_OMP` | object | Force law between two OMP agents (see below) |
+| `OMP_LPS` | object | Force law between an OMP and an LPS agent (see below) |
+| `LPS_LPS` | object | Force law between two LPS agents (see below) |
 | `rho` | float | Controls how sharply the repulsion force drops for overlapping agents (vertical asymptote at rho times the sum of agent radii) |
 | `max_repulsion` | float | Cap on the maximum repulsive force magnitude (negative value) |
-| `k_C` | float | Rate at which attraction force decays over distance for the nascent-inserting force |
+| `k_C` | float | Rate at which the attraction force decays over distance (attraction-repulsion laws) |
 | `eta` | float | Viscous drag coefficient (effective mobility = 1/eta) |
-| `sensing_radius` | float | Distance within which agents can "sense" each other: defines maximum distance (beyond agent circumferences) at which the attraction force is experienced, and the maximum distance an LPS can be from a BamA to permit OMP insertion. |
+| `sensing_radius` | float | Distance within which agents can "sense" each other: defines maximum distance (beyond agent circumferences) at which the interaction force is experienced, and the maximum distance an LPS can be from a BamA to permit OMP insertion. |
+
+Each force law object (`OMP_OMP`, `OMP_LPS`, `LPS_LPS`) has the following keys. A config with an unknown `type` or a missing required coefficient is rejected when the simulation starts.
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `type` | string | `"attraction_repulsion"`: repulsive when agents overlap, attractive between contact and the sensing radius. `"pure_repulsion"`: repulsive everywhere within the sensing radius, weakening with distance. |
+| `mu_rep` | float | Repulsion coefficient (required for both types) |
+| `mu_attr` | float | Attraction coefficient (required for `"attraction_repulsion"`; leave out for `"pure_repulsion"`) |
+
+**Example:**
+
+```json
+"force": {
+    "OMP_OMP": {"type": "pure_repulsion", "mu_rep": 0.025},
+    "OMP_LPS": {"type": "attraction_repulsion", "mu_attr": 0.025, "mu_rep": 0.05},
+    "LPS_LPS": {"type": "attraction_repulsion", "mu_attr": 0.1, "mu_rep": 0.05},
+    "rho": 0.95,
+    "max_repulsion": -0.2,
+    "k_C": 0.5,
+    "eta": 1,
+    "sensing_radius": 0.1,
+    "temperature": 0
+}
+```
 
 ### `system`
 
@@ -387,7 +410,7 @@ Sweep configs are separate JSON files with the following keys.
 
 ### `sweep_params`
 
-Each entry in `sweep_params` is keyed by the parameter path (using `/` to navigate the config hierarchy, e.g. `"force/mu_attr_LPS_LPS"`), with the following fields:
+Each entry in `sweep_params` is keyed by the parameter path (using `/` to navigate the config hierarchy, e.g. `"force/LPS_LPS/mu_attr"`), with the following fields:
 
 | Key | Type | Description |
 |-----|------|-------------|
@@ -399,7 +422,7 @@ Each entry in `sweep_params` is keyed by the parameter path (using `/` to naviga
 ```json
 {
     "sweep_params": {
-        "force/mu_attr_LPS_LPS": {
+        "force/LPS_LPS/mu_attr": {
             "short_name": "mu_attr_LPS_LPS",
             "values": [0.01, 0.1, 0.5]
         },

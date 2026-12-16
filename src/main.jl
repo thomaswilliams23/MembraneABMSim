@@ -14,7 +14,7 @@ function run_sim(config_pathname::String; clear_existing_output::Bool=false, sup
 
     #parse the config and check it
     params = parse_config(config_pathname)
-    #check_params(params)
+    check_params(params)
 
     #if specified, set the random seed
     if !isnothing(params.system.seed)

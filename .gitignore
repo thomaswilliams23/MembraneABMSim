@@ -3,7 +3,7 @@
 out/*
 
 #ignore local test files
-TMP_*.jl
+TMP_*
 
 #ignore vscode settings
 .vscode/

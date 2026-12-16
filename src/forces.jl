@@ -25,7 +25,10 @@ function resolve_forces_cpu!(agents::AllAgents, grid_size::GridSize, grid::SimGr
 
     #compute the max aggregate distance since last grid sync
     max_agg_dist = maximum(system_flat.agg_dist_since_grid_sync)
-    
+
+    #resolve the force law for each pair class once per step (indexed by number of OMPs in the pair + 1)
+    pair_laws = resolve_pair_laws(params.force)
+
     # write new positions vector (iteration order keeps nearby agents together)
     for sorted_ix = 1:grid_size.num_agents
         next_position_this_agent = compute_next_position(
@@ -34,6 +37,7 @@ function resolve_forces_cpu!(agents::AllAgents, grid_size::GridSize, grid::SimGr
             grid_size,
             grid,
             params,
+            pair_laws,
             max_agg_dist
         )
         system_flat.next_positions[2*sorted_ix-1] = next_position_this_agent[1]
@@ -277,14 +281,15 @@ end
 
 
 """
-    compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_size::GridSize, grid::SimGrid, params::AllParams, max_agg_dist::Float64)
+    compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_size::GridSize, grid::SimGrid, params::AllParams, pair_laws::NTuple{3, PairLaw}, max_agg_dist::Float64)
 
-Computes the next position of a specified agent after tallying attraction-repulsion forces and 
+Computes the next position of a specified agent after tallying interaction forces (using
+`pair_laws`, from `resolve_pair_laws`) and
 inserting-substrate forces (if this agent is not inserting something or is being inserted - denoted
 by `substrate_inserting_ix` being negative). Returns the next position as a 2-element vector. Also 
 updates the agent's aggregated distance since last grid sync.
 """
-function compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_size::GridSize, grid::SimGrid, params::AllParams, max_agg_dist::Float64)
+function compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_size::GridSize, grid::SimGrid, params::AllParams, pair_laws::NTuple{3, PairLaw}, max_agg_dist::Float64)
 
     #parse this agent's identifier
     identifier = system_flat.identifiers[sorted_ix]
@@ -301,7 +306,7 @@ function compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_
     end
 
     #tally forces acting on this agent (ignore substrate/inserting agent, if one exists)
-    resultant_force = tally_interaction_forces(sorted_ix, sorted_substrate_inserting_ix, grid_size, grid, system_flat, params, max_agg_dist)
+    resultant_force = tally_interaction_forces(sorted_ix, sorted_substrate_inserting_ix, grid_size, grid, system_flat, params, pair_laws, max_agg_dist)
 
     #if this agent has a substrate/inserting agent, compute the spring force between them
     if sorted_substrate_inserting_ix>0
@@ -379,15 +384,21 @@ end
 
 
 """
-    tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64)
+    tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, pair_laws::NTuple{3, PairLaw}, max_agg_dist::Float64)
 
-Aggregates all attraction-repulsion forces acting on a specific agent. Returns a 2-element vector containing 
+Aggregates all pairwise interaction forces acting on a specific agent, using the force law in
+`pair_laws` (from `resolve_pair_laws`) for each pair class. Returns a 2-element vector containing 
 the resultant force on the agent.
 """
-function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64) :: SVector{2, Float64}
+function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, pair_laws::NTuple{3, PairLaw}, max_agg_dist::Float64) :: SVector{2, Float64}
 
     #initialise
     resultant_force = SVector{2, Float64}(0.0, 0.0)
+
+    #pull out this agent's position, radius and OMP bit (identifiers are odd for OMPs, even for LPS)
+    agent_position = SVector{2, Float64}(system_flat.positions[2*sorted_ix-1], system_flat.positions[2*sorted_ix])
+    agent_radius = system_flat.effective_radii[sorted_ix]
+    agent_is_OMP = system_flat.identifiers[sorted_ix] & 1
 
     #determine the cell the agent is in
     agent_cell_z_ix = grid.agent_cell_z_ixs[sorted_ix]
@@ -396,7 +407,7 @@ function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix:
 
     #calculate how wide around this cell we need to search for neighbours
     max_agent_rad = max(params.OmpA.radius, params.OmpCF.radius, params.BamA.radius, params.LptD.radius, params.LPS.radius)
-    agent_buffer_radius = system_flat.effective_radii[sorted_ix] + params.force.sensing_radius + max_agent_rad
+    agent_buffer_radius = agent_radius + params.force.sensing_radius + max_agent_rad
     
     #add in the error from movement of this agent and all possible neighbours since last grid sync
     this_agent_agg_dist = system_flat.agg_dist_since_grid_sync[sorted_ix]
@@ -424,64 +435,24 @@ function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix:
         num_agents = grid.num_agents_in_cell[neigh_cell_z_ix]
 
         for sorted_n_ix = start_agent:(start_agent + num_agents - 1)
-            #avoid self-interaction and attr-rep forces between substrate-inserting pairs
+            #avoid self-interaction and interaction forces between substrate-inserting pairs
             if sorted_n_ix!=sorted_ix && sorted_n_ix!=sorted_substrate_inserting_ix
 
-                #pull out agent and neighbour positions
-                agent_position = SVector{2, Float64}(system_flat.positions[2*sorted_ix-1], system_flat.positions[2*sorted_ix])
                 neighbour_position = SVector{2, Float64}(system_flat.positions[2*sorted_n_ix-1], system_flat.positions[2*sorted_n_ix])
-                
-                #work out which type of interaction (depends on whether agents are OMPs or LPS)
-                #(uses bitwise AND on identifiers for speed)
-                num_OMPs_in_interaction = 
-                    (system_flat.identifiers[sorted_ix] & 1) + 
-                    (system_flat.identifiers[sorted_n_ix] & 1)
-                if num_OMPs_in_interaction==0
-                    force_spec = params.force.LPS_LPS
-                elseif num_OMPs_in_interaction==1
-                    force_spec = params.force.OMP_LPS
-                elseif num_OMPs_in_interaction==2
-                    force_spec = params.force.OMP_OMP
-                else
-                    error("Oops. There seems to be problem deciding which mu_attr to use.")
-                end
 
+                #force law for this pair class, indexed by the number of OMPs in the pair (0, 1 or 2) + 1
+                law = pair_laws[agent_is_OMP + (system_flat.identifiers[sorted_n_ix] & 1) + 1]
 
                 # add force contribution from this neighbour
-                if force_spec.type == "attraction_repulsion"
-
-                    resultant_force += compute_attr_rep_force(
-                        agent_position,
-                        system_flat.effective_radii[sorted_ix],
-                        neighbour_position,
-                        system_flat.effective_radii[sorted_n_ix],
-                        grid_size.dims,
-                        params.force.sensing_radius,
-                        force_spec.mu_attr,
-                        force_spec.mu_rep,
-                        params.force.max_repulsion,
-                        params.force.rho,
-                        params.force.k_C
-                    )
-                
-                elseif force_spec.type == "pure_repulsion"
-
-                    resultant_force += compute_pure_repulsion_force(
-                        agent_position,
-                        system_flat.effective_radii[sorted_ix],
-                        neighbour_position,
-                        system_flat.effective_radii[sorted_n_ix],
-                        grid_size.dims,
-                        params.force.sensing_radius,
-                        force_spec.mu_rep,
-                        params.force.max_repulsion,
-                        params.force.rho,
-                        params.force.k_C
-                    )
-
-                else
-                    error("Unknown force type $(force_spec.type) encountered when tallying forces.")
-                end
+                resultant_force += compute_interaction_force(
+                    law,
+                    agent_position,
+                    agent_radius,
+                    neighbour_position,
+                    system_flat.effective_radii[sorted_n_ix],
+                    grid_size.dims,
+                    params.force
+                )
 
             end
         end
@@ -491,10 +462,74 @@ function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix:
 end
 
 
+#codes for the interaction force laws (`PairLaw.kind`)
+const ATTR_REP_LAW = 1
+const PURE_REP_LAW = 2
+
+
+"""
+    pair_law(spec::ForceSpec) :: PairLaw
+
+Validates a force law from the config and converts it to the `PairLaw` used in the force loop.
+Errors on an unknown `type` or a missing coefficient that the law needs.
+"""
+function pair_law(spec::ForceSpec) :: PairLaw
+    if spec.type == "attraction_repulsion"
+        if isnothing(spec.mu_attr) || isnothing(spec.mu_rep)
+            error("Force law of type 'attraction_repulsion' needs both mu_attr and mu_rep.")
+        end
+        return PairLaw(ATTR_REP_LAW, spec.mu_attr, spec.mu_rep)
+    elseif spec.type == "pure_repulsion"
+        if isnothing(spec.mu_rep)
+            error("Force law of type 'pure_repulsion' needs mu_rep.")
+        end
+        return PairLaw(PURE_REP_LAW, 0.0, spec.mu_rep)
+    else
+        error("Unknown force law type '$(spec.type)' (expected 'attraction_repulsion' or 'pure_repulsion').")
+    end
+end
+
+
+"""
+    resolve_pair_laws(force::ForceParams) :: NTuple{3, PairLaw}
+
+The force law for each pair class, indexed by the number of OMPs in the pair + 1:
+(LPS-LPS, OMP-LPS, OMP-OMP).
+"""
+resolve_pair_laws(force::ForceParams) = (pair_law(force.LPS_LPS), pair_law(force.OMP_LPS), pair_law(force.OMP_OMP))
+
+
+"""
+    compute_interaction_force(law::PairLaw, agent_pos::SVector{2, Float64}, agent_rad::Float64,
+                              neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64,
+                              dims::SVector{2, Float64}, force::ForceParams) :: SVector{2, Float64}
+
+Computes the interaction force on an agent from one neighbour, using the pairwise force function
+for `law`. This is the one place that maps a force law to its pairwise force function.
+"""
+@inline function compute_interaction_force(law::PairLaw, agent_pos::SVector{2, Float64}, agent_rad::Float64,
+                                           neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64,
+                                           dims::SVector{2, Float64}, force::ForceParams) :: SVector{2, Float64}
+    if law.kind == ATTR_REP_LAW
+        return compute_attr_rep_force(
+            agent_pos, agent_rad, neighbour_pos, neighbour_rad, dims,
+            force.sensing_radius, law.mu_attr, law.mu_rep, force.max_repulsion, force.rho, force.k_C
+        )
+    elseif law.kind == PURE_REP_LAW
+        return compute_pure_repulsion_force(
+            agent_pos, agent_rad, neighbour_pos, neighbour_rad, dims,
+            force.sensing_radius, law.mu_rep, force.max_repulsion, force.rho
+        )
+    else
+        error("Unknown force law code $(law.kind) in compute_interaction_force.")
+    end
+end
+
+
 """
     compute_attr_rep_force(agent_pos::SVector{2, Float64}, agent_rad::Float64, 
                            neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64, 
-                           dims::SVector{2, Int}, sensing_radius::Float64, 
+                           dims::SVector{2, Float64}, sensing_radius::Float64, 
                            mu_attr::Float64, mu_rep::Float64, max_repulsion::Float64,
                            rho::Float64, k_C::Float64) :: SVector{2, Float64}
 
@@ -547,9 +582,9 @@ end
 """
     compute_pure_repulsion_force(agent_pos::SVector{2, Float64}, agent_rad::Float64, 
                            neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64, 
-                           dims::SVector{2, Int}, sensing_radius::Float64, 
+                           dims::SVector{2, Float64}, sensing_radius::Float64, 
                            mu_rep::Float64, max_repulsion::Float64,
-                           rho::Float64, k_C::Float64) :: SVector{2, Float64}
+                           rho::Float64) :: SVector{2, Float64}
 
 Computes the pure repulsion force between a specific pair of agents as a 2-element vector. Note
 that all inputs to this function are simple scalars or vectors (no custom types).
@@ -558,7 +593,7 @@ function compute_pure_repulsion_force(agent_pos::SVector{2, Float64}, agent_rad:
                                       neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64, 
                                       dims::SVector{2, Float64}, sensing_radius::Float64, 
                                       mu_rep::Float64, max_repulsion::Float64,
-                                      rho::Float64, k_C::Float64) :: SVector{2, Float64}
+                                      rho::Float64) :: SVector{2, Float64}
 
     #compute vector and distance between agents
     force_vec = shortest_vec(agent_pos, neighbour_pos, dims)

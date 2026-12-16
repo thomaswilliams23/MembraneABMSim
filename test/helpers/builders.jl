@@ -10,21 +10,39 @@ const DEMO_CONFIG = joinpath(@__DIR__, "..", "..", "config", "simulation", "demo
 # replace fields of an immutable struct by keyword
 with(obj; kw...) = Accessors.setproperties(obj, (; kw...))
 
+# replace fields of a struct, recursing into fields whose new value is a named tuple
+# (a value that is not a named tuple replaces the field outright)
+merge_fields(old, new) = new
+merge_fields(old, new::NamedTuple) = with(old; (k => merge_fields(getfield(old, k), v) for (k, v) in pairs(new))...)
+
 """
     params_with(base=demo params; section=(field=value, ...), ...)
 
 Parameters with selected fields replaced, by section, e.g.
-`params_with(force=(temperature=0.0,), system=(dt=1e-3,))`. Output goes to a fresh temporary
-directory unless `system.output_dir` is given (`joinpath("out", abs_path) == abs_path`, so
-nothing is written into the repo's `out/`).
+`params_with(force=(temperature=0.0,), system=(dt=1e-3,))`. Nested fields are replaced the same
+way, e.g. `params_with(force=(OMP_OMP=(type="pure_repulsion",),))`. Output goes to a fresh
+temporary directory unless `system.output_dir` is given (`joinpath("out", abs_path) == abs_path`,
+so nothing is written into the repo's `out/`).
 """
 function params_with(base::M.AllParams=M.parse_config(DEMO_CONFIG); sections...)
     p = with(base; system=with(base.system; output_dir=mktempdir()))
-    for (section, fields) in pairs(sections)
-        p = with(p; section => with(getfield(p, section); fields...))
-    end
-    return p
+    return merge_fields(p, (; sections...))
 end
+
+"""
+    no_attraction
+
+Force overrides that switch off attraction for every pair class, for `params_with(force=no_attraction)`.
+"""
+const no_attraction = (OMP_OMP=(mu_attr=0.0,), OMP_LPS=(mu_attr=0.0,), LPS_LPS=(mu_attr=0.0,))
+
+"""
+    pure_OMP_OMP_repulsion
+
+Force overrides that make the OMP-OMP interaction pure repulsion (other pair classes unchanged),
+for `params_with(force=pure_OMP_OMP_repulsion)`.
+"""
+const pure_OMP_OMP_repulsion = (OMP_OMP=(type="pure_repulsion", mu_attr=nothing),)
 
 """
     quiet_params(; sections...)

@@ -3,7 +3,8 @@
 #   set_up_output_directory, write_system_state
 #
 # Contracts: configs round-trip through JSON; bad config files are rejected; optional keys can
-# be left out; check_params warns when attraction can overpower the repulsion cap; parameter
+# be left out; check_params rejects invalid force laws and warns when attraction can overpower
+# the repulsion cap; parameter
 # editing changes exactly the field asked for; saved states (agents, dims, time and RNG state) load back unchanged.
 
 include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
@@ -25,6 +26,14 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
         @test isnothing(q.system.max_steps_between_grid_sync) && isnothing(q.system.max_hole_radius) && isnothing(q.system.device)
         p2 = params_with(force=(temperature=0.5,), system=(max_steps_between_grid_sync=7,))
         @test deep_equal(M.parse_config(write_config(p2)), p2)
+
+        # a pure repulsion law may leave out mu_attr, which parses as nothing and round-trips
+        d["force"]["OMP_OMP"] = Dict("type" => "pure_repulsion", "mu_rep" => 0.03)
+        pure = joinpath(mktempdir(), "config.json")
+        write(pure, JSON3.write(d))
+        q = M.parse_config(pure)
+        @test q.force.OMP_OMP.type == "pure_repulsion" && isnothing(q.force.OMP_OMP.mu_attr) && q.force.OMP_OMP.mu_rep == 0.03
+        @test deep_equal(M.parse_config(write_config(q)), q)
     end
 
     @testset "parse_config rejects missing and non-JSON files" begin
@@ -40,24 +49,38 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
     end
 
     @testset "check_params warns when attraction can overpower repulsion" begin
-        weak = params_with(force=(mu_attr_LPS_LPS=1e-4, mu_attr_OMP_LPS=1e-4, mu_attr_OMP_OMP=1e-4))
+        weak = params_with(force=(OMP_OMP=(mu_attr=1e-4,), OMP_LPS=(mu_attr=1e-4,), LPS_LPS=(mu_attr=1e-4,)))
         @test_logs M.check_params(weak)                                   # weak attraction: no warnings
-        for (field, pattern) in ((:mu_attr_LPS_LPS, r"LPS-LPS"), (:mu_attr_OMP_LPS, r"OMP-LPS"), (:mu_attr_OMP_OMP, r"OMP-OMP"))
-            strong = params_with(force=NamedTuple{(field,)}((1e3,)))
+        for (pair, pattern) in ((:LPS_LPS, r"LPS-LPS"), (:OMP_LPS, r"OMP-LPS"), (:OMP_OMP, r"OMP-OMP"))
+            strong = params_with(force=NamedTuple{(pair,)}(((mu_attr=1e3,),)))
             @test_logs (:warn, pattern) match_mode=:any M.check_params(strong)
+
+            # no attraction warning for a pure repulsion law, only that its mu_attr is ignored
+            pure = params_with(strong; force=NamedTuple{(pair,)}(((type="pure_repulsion",),)))
+            @test_logs (:warn, r"ignored") M.check_params(pure)
+            @test_logs M.check_params(params_with(pure; force=NamedTuple{(pair,)}(((mu_attr=nothing,),))))
         end
+    end
+
+    @testset "check_params rejects invalid force laws" begin
+        @test_throws ErrorException M.check_params(params_with(force=(OMP_LPS=(type="not_a_law",),)))
+        @test_throws ErrorException M.check_params(params_with(force=(LPS_LPS=(mu_attr=nothing,),)))
+        @test_throws ErrorException M.check_params(params_with(force=(OMP_OMP=(type="pure_repulsion", mu_rep=nothing),)))
     end
 
     @testset "change_field / modify_params change exactly one field" begin
         p = params_with()
-        q = M.change_field(p.force, "mu_rep", 0.123)
-        @test q.mu_rep == 0.123
-        @test all(getfield(q, f) == getfield(p.force, f) for f in fieldnames(M.ForceParams) if f != :mu_rep)
+        q = M.change_field(p.force, "rho", 0.9)
+        @test q.rho == 0.9
+        @test all(deep_equal(getfield(q, f), getfield(p.force, f)) for f in fieldnames(M.ForceParams) if f != :rho)
         @test_throws ErrorException M.change_field(p.force, "not_a_field", 1.0)
 
-        p2 = M.modify_params(p, "force/mu_rep", 0.456)
-        @test p2.force.mu_rep == 0.456
-        @test deep_equal(M.change_field(p2, "force", p.force), p)           # nothing else changed
+        # a nested field, three levels down
+        p2 = M.modify_params(p, "force/OMP_OMP/mu_rep", 0.456)
+        @test p2.force.OMP_OMP.mu_rep == 0.456
+        @test deep_equal(M.change_field(p2.force, "OMP_OMP", p.force.OMP_OMP), p.force)   # other pair classes untouched
+        @test deep_equal(M.change_field(p2, "force", p.force), p)                         # nothing else changed
+        @test M.modify_params(p, "force/OMP_OMP/type", "pure_repulsion").force.OMP_OMP.type == "pure_repulsion"
         @test M.modify_params(p, "system/seed", 99).system.seed == 99
     end
 

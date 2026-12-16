@@ -22,6 +22,25 @@ include(joinpath(@__DIR__, "..", "helpers", "setup.jl"))
         end
     end
 
+    @testset "each pair class uses its own force law: $label" for (label, force) in (
+            ("OMP-OMP pure repulsion", pure_OMP_OMP_repulsion),
+            ("OMP-LPS pure repulsion", (OMP_LPS=(type="pure_repulsion", mu_attr=nothing),)),
+            ("LPS-LPS pure repulsion", (LPS_LPS=(type="pure_repulsion", mu_attr=nothing),)),
+            ("all pure repulsion, different strengths", (OMP_OMP=(type="pure_repulsion", mu_rep=0.02),
+                                                        OMP_LPS=(type="pure_repulsion", mu_rep=0.05),
+                                                        LPS_LPS=(type="pure_repulsion", mu_rep=0.08))))
+        for seed in 1:2
+            state, ps = random_state(params_with(p; force); OmpA=6, OmpCF=4, LptD=2, BamA=2, LPS=250, L=1.0, rng=Xoshiro(seed))
+            @test force_step_matches_oracle(state, ps)
+        end
+
+        # nascent agents and their inserters are classed by the type they will become
+        ps = busy_params(OmpA=(tether_rate=0.0,), LPS=(insertion_time=10.0,), insertion=(OMP_assembly_rate=0.01,), force=force)
+        state, ps2 = random_state(ps; OmpA=3, OmpCF=2, LptD=2, BamA=3, LPS=60, L=1.0, num_PP=3, rng=Xoshiro(4))
+        t = step_until!(s -> !isempty(s.agents.nascent.nascent_OMP) && !isempty(s.agents.nascent.nascent_LPS), state, ps2)
+        @test force_step_matches_oracle(state, ps2; t=t + ps2.system.dt)
+    end
+
     @testset "clusters straddling the periodic boundary" begin
         r = p.LPS.radius
         corner = [(mod(x, 1.0), mod(y, 1.0)) for x in -0.1:2r:0.1 for y in -0.1:2r:0.1]

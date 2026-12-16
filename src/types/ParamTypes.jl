@@ -112,11 +112,28 @@ end
 
 """
     ForceSpec
+
+The interaction force law for one pair of agent classes (OMP-OMP, OMP-LPS or LPS-LPS), as read
+from the config. `type` is `"attraction_repulsion"` (needs `mu_attr` and `mu_rep`) or
+`"pure_repulsion"` (needs `mu_rep`; `mu_attr` may be left out). Converted to a `PairLaw` for the
+force calculations by `pair_law` (src/forces.jl), which also validates it.
 """
 struct ForceSpec
     type::String
     mu_attr::Union{Nothing, Float64}
     mu_rep::Union{Nothing, Float64}
+end
+
+"""
+    PairLaw
+
+Internal, validated form of a `ForceSpec` used in the force loop: `kind` is one of the
+`*_LAW` codes (src/forces.jl) and unused coefficients are 0.0. Not part of the config.
+"""
+struct PairLaw
+    kind::Int
+    mu_attr::Float64
+    mu_rep::Float64
 end
 
 """
