@@ -301,7 +301,7 @@ function compute_next_position(sorted_ix::Int, system_flat::AllAgentsFlat, grid_
     end
 
     #tally forces acting on this agent (ignore substrate/inserting agent, if one exists)
-    resultant_force = tally_attr_rep_forces(sorted_ix, sorted_substrate_inserting_ix, grid_size, grid, system_flat, params, max_agg_dist)
+    resultant_force = tally_interaction_forces(sorted_ix, sorted_substrate_inserting_ix, grid_size, grid, system_flat, params, max_agg_dist)
 
     #if this agent has a substrate/inserting agent, compute the spring force between them
     if sorted_substrate_inserting_ix>0
@@ -379,12 +379,12 @@ end
 
 
 """
-    tally_attr_rep_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64)
+    tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64)
 
 Aggregates all attraction-repulsion forces acting on a specific agent. Returns a 2-element vector containing 
 the resultant force on the agent.
 """
-function tally_attr_rep_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64) :: SVector{2, Float64}
+function tally_interaction_forces(sorted_ix::Int, sorted_substrate_inserting_ix::Int, grid_size::GridSize, grid::SimGrid, system_flat::AllAgentsFlat, params::AllParams, max_agg_dist::Float64) :: SVector{2, Float64}
 
     #initialise
     resultant_force = SVector{2, Float64}(0.0, 0.0)
