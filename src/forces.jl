@@ -524,7 +524,7 @@ function compute_attr_rep_force(agent_pos::SVector{2, Float64}, agent_rad::Float
         ideal_dist = agent_rad + neighbour_rad
 
         #repulsion
-        force_mag=0
+        force_mag=0.0
         if dist<=rho*ideal_dist
             force_mag = max_repulsion
         elseif dist<ideal_dist && dist>rho*ideal_dist
@@ -577,11 +577,18 @@ function compute_pure_repulsion_force(agent_pos::SVector{2, Float64}, agent_rad:
         ideal_dist = agent_rad + neighbour_rad
 
         #repulsion
-        force_mag=0
+        force_mag=0.0
         if dist<=rho*ideal_dist
             force_mag = max_repulsion
         else
-            force_mag = mu_rep*ideal_dist*log((dist-rho*ideal_dist)/((1.0-rho)*ideal_dist))*(-((1.0-rho)*ideal_dist)/(dist - ideal_dist))
+            #force is -mu_rep*ideal_dist*log(1+x)/x, with x the normalised distance from contact;
+            #log(1+x)/x tends to 1 at contact (x=0), so use that limit there to avoid 0/0
+            norm_dist = (dist - ideal_dist)/((1.0-rho)*ideal_dist)
+            if abs(norm_dist) < 1e-8
+                force_mag = -mu_rep*ideal_dist
+            else
+                force_mag = -mu_rep*ideal_dist*log1p(norm_dist)/norm_dist
+            end
             if force_mag < max_repulsion
                 force_mag = max_repulsion
             end
@@ -623,7 +630,7 @@ function compute_inserting_substrate_force(agent_pos::SVector{2, Float64}, neigh
     end
 
     #repulsion
-    force_mag=0
+    force_mag=0.0
     if dist<=rho*ideal_dist
         force_mag = max_repulsion
     elseif dist<ideal_dist && dist>rho*ideal_dist
