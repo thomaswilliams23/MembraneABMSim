@@ -49,11 +49,22 @@
         "OMP_assembly_rate": 0.025
     },
     "force": {
+        "OMP_OMP": {
+            "type": "attraction_repulsion",
+            "mu_attr": 0.025,
+            "mu_rep": 0.05
+        },
+        "OMP_LPS": {
+            "type": "attraction_repulsion",
+            "mu_attr": 0.025,
+            "mu_rep": 0.05
+        },
+        "LPS_LPS": {
+            "type": "attraction_repulsion",
+            "mu_attr": 0.1,
+            "mu_rep": 0.05
+        },
         "temperature": 0,
-        "mu_rep": 0.05,
-        "mu_attr_OMP_OMP": 0.025,
-        "mu_attr_OMP_LPS": 0.025,
-        "mu_attr_LPS_LPS": 0.1,
         "rho": 0.95,
         "max_repulsion": -0.2,
         "k_C": 0.5,

@@ -92,7 +92,10 @@ changes for this simulation, and an output directory.
 function make_config_this_sim(params::AllParams, sim_param_changes::Dict{String, Any}, output_dir::String)
 
     for (param_path, param_val) in sim_param_changes
-        params = modify_params(params, param_path, param_val)
+        #(deprecated paths from the old flat force layout are translated, see src/legacy.jl)
+        for path in translate_legacy_sweep_path(param_path)
+            params = modify_params(params, path, param_val)
+        end
     end
 
     @reset params.system.output_dir = output_dir

@@ -379,6 +379,8 @@ Each force law object (`OMP_OMP`, `OMP_LPS`, `LPS_LPS`) has the following keys. 
 }
 ```
 
+**Old layout (deprecated):** configs written before per-pair force laws used flat keys: `mu_rep`, plus `mu_attr_OMP_OMP`, `mu_attr_OMP_LPS` and `mu_attr_LPS_LPS`. These are still read, with a deprecation warning. Each pair class becomes an `"attraction_repulsion"` law with its `mu_attr_<PAIR>` and the shared `mu_rep`. In the same way, the old sweep parameter paths `"force/mu_attr_<PAIR>"` and `"force/mu_rep"` are translated to `"force/<PAIR>/mu_attr"` and to the `mu_rep` of all three pair classes. Please update old configs to the layout above, since this support will be removed.
+
 ### `system`
 
 General simulation settings.

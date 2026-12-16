@@ -36,10 +36,16 @@ function parse_config(file_path::String) :: AllParams
 
     #warn about keys that are no longer used (JSON3 silently ignores unknown keys)
     #(warned once per session, as postprocessing re-reads the config copies of old runs many times)
-    raw_config = JSON3.read(config_str)
-    init_config = raw_config isa AbstractDict ? get(raw_config, :init, nothing) : nothing
-    if init_config isa AbstractDict && haskey(init_config, :checkpoint_time)
+    raw_config = JSON3.read(config_str, Dict{String, Any})
+    init_config = get(raw_config, "init", nothing)
+    if init_config isa AbstractDict && haskey(init_config, "checkpoint_time")
         @warn "init.checkpoint_time is no longer used and will be ignored: the time is read from the checkpoint file" maxlog=1
+    end
+
+    #convert the deprecated flat force layout, if used (see src/legacy.jl)
+    if has_legacy_force_layout(raw_config)
+        upgrade_legacy_force_layout!(raw_config, file_path)
+        config_str = JSON3.write(raw_config)
     end
 
     config = JSON3.read(config_str, AllParams)
