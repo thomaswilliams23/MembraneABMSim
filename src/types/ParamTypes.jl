@@ -111,21 +111,29 @@ struct InsertionParams
 end
 
 """
+    ForceSpec
+"""
+struct ForceSpec
+    type::String
+    mu_attr::Union{Nothing, Float64}
+    mu_rep::Union{Nothing, Float64}
+end
+
+"""
     ForceParams
 
 Parameters for force calculations, including temperature, attraction/repulsion coefficients, and sensing radius.
 """
 struct ForceParams
-    temperature::Float64
-    mu_rep::Float64
-    mu_attr_OMP_OMP::Float64
-    mu_attr_OMP_LPS::Float64
-    mu_attr_LPS_LPS::Float64
+    OMP_OMP::ForceSpec
+    OMP_LPS::ForceSpec
+    LPS_LPS::ForceSpec
     rho::Float64
     max_repulsion::Float64
     k_C::Float64
     eta::Float64
     sensing_radius::Float64
+    temperature::Float64
     diffusion_mode::Union{Nothing, String}
 end
 
@@ -203,6 +211,7 @@ StructTypes.StructType(::Type{InitPositions}) = StructTypes.Struct()
 StructTypes.StructType(::Type{InitConditions}) = StructTypes.Struct()
 StructTypes.StructType(::Type{InsertionParams}) = StructTypes.Struct()
 StructTypes.StructType(::Type{SystemParams}) = StructTypes.Struct()
+StructTypes.StructType(::Type{ForceSpec}) = StructTypes.Struct()
 StructTypes.StructType(::Type{ForceParams}) = StructTypes.Struct()
 StructTypes.StructType(::Type{AllParams}) = StructTypes.Struct()
 StructTypes.StructType(::Type{SweepParamValues}) = StructTypes.Struct()

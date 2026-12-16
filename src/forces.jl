@@ -426,40 +426,62 @@ function tally_attr_rep_forces(sorted_ix::Int, sorted_substrate_inserting_ix::In
         for sorted_n_ix = start_agent:(start_agent + num_agents - 1)
             #avoid self-interaction and attr-rep forces between substrate-inserting pairs
             if sorted_n_ix!=sorted_ix && sorted_n_ix!=sorted_substrate_inserting_ix
+
+                #pull out agent and neighbour positions
+                agent_position = SVector{2, Float64}(system_flat.positions[2*sorted_ix-1], system_flat.positions[2*sorted_ix])
+                neighbour_position = SVector{2, Float64}(system_flat.positions[2*sorted_n_ix-1], system_flat.positions[2*sorted_n_ix])
                 
-                #work out which type of interaction (for determining mu_attr)
+                #work out which type of interaction (depends on whether agents are OMPs or LPS)
                 #(uses bitwise AND on identifiers for speed)
                 num_OMPs_in_interaction = 
                     (system_flat.identifiers[sorted_ix] & 1) + 
                     (system_flat.identifiers[sorted_n_ix] & 1)
                 if num_OMPs_in_interaction==0
-                    mu_attr = params.force.mu_attr_LPS_LPS
+                    force_spec = params.force.LPS_LPS
                 elseif num_OMPs_in_interaction==1
-                    mu_attr = params.force.mu_attr_OMP_LPS
+                    force_spec = params.force.OMP_LPS
                 elseif num_OMPs_in_interaction==2
-                    mu_attr = params.force.mu_attr_OMP_OMP
+                    force_spec = params.force.OMP_OMP
                 else
                     error("Oops. There seems to be problem deciding which mu_attr to use.")
                 end
 
-                #pull out agent position
-                agent_position = SVector{2, Float64}(system_flat.positions[2*sorted_ix-1], system_flat.positions[2*sorted_ix])
-                neighbour_position = SVector{2, Float64}(system_flat.positions[2*sorted_n_ix-1], system_flat.positions[2*sorted_n_ix])
 
-                #compute force between agent and neighbour
-                resultant_force += compute_attr_rep_force(
-                    agent_position,
-                    system_flat.effective_radii[sorted_ix],
-                    neighbour_position,
-                    system_flat.effective_radii[sorted_n_ix],
-                    grid_size.dims,
-                    params.force.sensing_radius,
-                    mu_attr,
-                    params.force.mu_rep,
-                    params.force.max_repulsion,
-                    params.force.rho,
-                    params.force.k_C
-                )
+                # add force contribution from this neighbour
+                if force_spec.type == "attraction_repulsion"
+
+                    resultant_force += compute_attr_rep_force(
+                        agent_position,
+                        system_flat.effective_radii[sorted_ix],
+                        neighbour_position,
+                        system_flat.effective_radii[sorted_n_ix],
+                        grid_size.dims,
+                        params.force.sensing_radius,
+                        force_spec.mu_attr,
+                        force_spec.mu_rep,
+                        params.force.max_repulsion,
+                        params.force.rho,
+                        params.force.k_C
+                    )
+                
+                elseif force_spec.type == "pure_repulsion"
+
+                    resultant_force += compute_pure_repulsion_force(
+                        agent_position,
+                        system_flat.effective_radii[sorted_ix],
+                        neighbour_position,
+                        system_flat.effective_radii[sorted_n_ix],
+                        grid_size.dims,
+                        params.force.sensing_radius,
+                        force_spec.mu_rep,
+                        params.force.max_repulsion,
+                        params.force.rho,
+                        params.force.k_C
+                    )
+
+                else
+                    error("Unknown force type $(force_spec.type) encountered when tallying forces.")
+                end
 
             end
         end
@@ -515,6 +537,56 @@ function compute_attr_rep_force(agent_pos::SVector{2, Float64}, agent_rad::Float
             norm_dist = (dist - ideal_dist)/((1.0-rho)*ideal_dist)
             force_mag = mu_attr*ideal_dist*norm_dist*exp(-k_C*norm_dist)
         end
+        force = (force_mag/dist)*force_vec
+    end
+
+    return force
+end
+
+
+"""
+    compute_pure_repulsion_force(agent_pos::SVector{2, Float64}, agent_rad::Float64, 
+                           neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64, 
+                           dims::SVector{2, Int}, sensing_radius::Float64, 
+                           mu_rep::Float64, max_repulsion::Float64,
+                           rho::Float64, k_C::Float64) :: SVector{2, Float64}
+
+Computes the pure repulsion force between a specific pair of agents as a 2-element vector. Note
+that all inputs to this function are simple scalars or vectors (no custom types).
+"""
+function compute_pure_repulsion_force(agent_pos::SVector{2, Float64}, agent_rad::Float64, 
+                                      neighbour_pos::SVector{2, Float64}, neighbour_rad::Float64, 
+                                      dims::SVector{2, Float64}, sensing_radius::Float64, 
+                                      mu_rep::Float64, max_repulsion::Float64,
+                                      rho::Float64, k_C::Float64) :: SVector{2, Float64}
+
+    #compute vector and distance between agents
+    force_vec = shortest_vec(agent_pos, neighbour_pos, dims)
+    dist = norm(force_vec)
+
+    #catch the case where distance is extremely small (avoid div by zero)
+    dist_eps = 1e-8
+    if dist<dist_eps
+        return SVector{2, Float64}(0.0, 0.0)
+    end
+
+    #check if within sensing radius
+    if dist > agent_rad + neighbour_rad + sensing_radius
+        force = SVector{2, Float64}(0.0, 0.0)
+    else
+        ideal_dist = agent_rad + neighbour_rad
+
+        #repulsion
+        force_mag=0
+        if dist<=rho*ideal_dist
+            force_mag = max_repulsion
+        else
+            force_mag = mu_rep*ideal_dist*log((dist-rho*ideal_dist)/((1.0-rho)*ideal_dist))*(-((1.0-rho)*ideal_dist)/(dist - ideal_dist))
+            if force_mag < max_repulsion
+                force_mag = max_repulsion
+            end
+        end
+
         force = (force_mag/dist)*force_vec
     end
 
