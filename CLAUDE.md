@@ -67,7 +67,7 @@ julia --project -e 'include("test/fast/test_step.jl")'                   # one f
 - GPU (`SimBackendGPU`): src/gpu/, one implementation shared by Metal and CUDA.
   - The device is set only by the KernelAbstractions backend from `ka_backend(device)` (src/backend.jl). It builds the kernels, and `gpu_vector` (src/gpu/utils_gpu.jl) allocates the device arrays. Everything else reads the device from the array types: `AllDataGPU{FV, IV}` is parametric in them, and `synchronize_gpu` uses `get_backend`.
   - Kernel and helper arguments are `AbstractVector{T}`. Kernels are compiled for the concrete device array types at launch, so don't write `MtlDeviceVector` / `CuDeviceVector`, and don't add per-device code paths beyond `ka_backend` and `gpu_vector`.
-- The GPU kernels (Float32) mirror the CPU force and position-update logic almost line for line. A fix to force or neighbour-search logic usually has to be applied to both. `copy_data_to_cpu_yn` decides when GPU data must be copied back for host-side biology or output.
+- The GPU kernels (Float32) mirror the CPU force and position-update logic almost line for line. A fix to force or neighbour-search logic usually has to be applied to both. The device's force laws are `PairLawGPU` copies of `resolve_pair_laws` in `ParamsGPU.pair_laws` (built in `initialise_gpu_host_data`), and `compute_interaction_force_gpu` mirrors `compute_interaction_force`. `copy_data_to_cpu_yn` decides when GPU data must be copied back for host-side biology or output.
 
 **Timing:** interval events (output, insertion attempts) use `is_interval_step(t, interval, dt)`, which counts whole steps. Don't compare floating-point times directly.
 

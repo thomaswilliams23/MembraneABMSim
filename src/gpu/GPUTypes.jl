@@ -1,7 +1,24 @@
 """
+    PairLawGPU
+
+Float32 device copy of a `PairLaw` (the validated force law for one pair class): `kind` is one of
+the `*_LAW` codes (src/forces.jl), and unused coefficients are 0. Built from `resolve_pair_laws`.
+"""
+struct PairLawGPU
+    kind::Int
+    mu_attr::Float32
+    mu_rep::Float32
+end
+PairLawGPU(law::PairLaw) = PairLawGPU(law.kind, Float32(law.mu_attr), Float32(law.mu_rep))
+
+
+
+"""
     ParamsGPU
 
 Immutable struct holding simulation parameters required by the GPU for force calculations.
+`pair_laws` holds the force law for each pair class, indexed by the number of OMPs in the pair + 1
+(LPS-LPS, OMP-LPS, OMP-OMP), as from `resolve_pair_laws`.
 """
 struct ParamsGPU
     dt::Float32
@@ -16,10 +33,7 @@ struct ParamsGPU
     insertion_mu_rep::Float32
     insertion_k_C::Float32
     sensing_radius::Float32
-    mu_attr_LPS_LPS::Float32
-    mu_attr_OMP_LPS::Float32
-    mu_attr_OMP_OMP::Float32
-    mu_rep::Float32
+    pair_laws::NTuple{3, PairLawGPU}
     max_repulsion::Float32
     rho::Float32
     k_C::Float32

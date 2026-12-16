@@ -323,10 +323,7 @@ function initialise_gpu_host_data(grid_size::GridSize, params::AllParams)
         Float32(params.insertion.mu_rep),
         Float32(params.insertion.k_C),
         Float32(params.force.sensing_radius),
-        Float32(params.force.mu_attr_LPS_LPS),
-        Float32(params.force.mu_attr_OMP_LPS),
-        Float32(params.force.mu_attr_OMP_OMP),
-        Float32(params.force.mu_rep),
+        PairLawGPU.(resolve_pair_laws(params.force)),   #validated force law per pair class, as on the CPU
         Float32(params.force.max_repulsion),
         Float32(params.force.rho),
         Float32(params.force.k_C),

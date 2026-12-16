@@ -100,6 +100,41 @@ const F32_POS_TOL = 10 * eps(Float32)
                 @test consistency_errors(gpu, ps) == String[]
             end
 
+            @testset "each pair class uses its own force law: $label" for (label, force) in (
+                    ("OMP-OMP pure repulsion", pure_OMP_OMP_repulsion),
+                    ("all pure repulsion, different strengths", (OMP_OMP=(type="pure_repulsion", mu_attr=nothing, mu_rep=0.02),
+                                                                OMP_LPS=(type="pure_repulsion", mu_attr=nothing, mu_rep=0.05),
+                                                                LPS_LPS=(type="pure_repulsion", mu_attr=nothing, mu_rep=0.08))))
+                # the device holds the host's resolved laws, in the same order
+                p = quiet_params(force=force, system=(max_steps_between_grid_sync=10^6,))
+                (cpu, ps), (gpu, _) = twin_states(p, backend; OmpA=4, OmpCF=3, LptD=1, BamA=2, LPS=150)
+                for (dev_law, host_law) in zip(gpu.backend.params_dev.pair_laws, M.resolve_pair_laws(ps.force))
+                    @test dev_law.kind == host_law.kind
+                    @test dev_law.mu_attr ≈ host_law.mu_attr && dev_law.mu_rep ≈ host_law.mu_rep
+                end
+
+                # force steps agree with the brute-force oracle, on a fresh then a stale grid
+                for n_before in (0, 300)
+                    t = run_steps!(gpu, ps, n_before)
+                    M.copy_to_host!(gpu)
+                    before = positions_by_index(gpu)
+                    expected = expected_displacements(gpu, ps)
+                    M.advance_positions!(gpu, ps, t + ps.system.dt)
+                    M.copy_to_host!(gpu)
+                    observed = observed_displacements(before, gpu)
+                    worst = maximum(norm(observed[i] - expected[i]) for i in keys(expected))
+                    @test worst <= 1e-3 * maximum(norm, values(expected)) + F32_POS_TOL
+                end
+
+                # short trajectories agree with the CPU
+                (cpu, ps), (gpu, _) = twin_states(quiet_params(force=force), backend; OmpA=4, OmpCF=2, LptD=1, BamA=2, LPS=100)
+                run_steps!(cpu, ps, 20)
+                run_steps!(gpu, ps, 20)
+                M.copy_to_host!(gpu)
+                @test max_position_gap(cpu, gpu) < 1e-5
+                @test consistency_errors(gpu, ps) == String[]
+            end
+
             @testset "with insertions: same decisions as the CPU, consistent" begin
                 # Positions are not compared here: over a long busy run Float32 rounding differences
                 # grow chaotically. Decisions do not depend on positions with guaranteed insertion.

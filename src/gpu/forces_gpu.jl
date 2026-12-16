@@ -95,7 +95,7 @@ GPU kernel for computing next agent positions based on forces.
     identifier = identifiers[sorted_ix]
     is_tethered, agent_type_num, is_nascent, is_inserting, nascent_ix = parse_identifier_gpu(identifier)
 
-    #if inserting or nascent, get the substrate/inserting ix so we can ignore it in attraction/repulsion force calculations
+    #if inserting or nascent, get the substrate/inserting ix so we can ignore it in interaction force calculations
     if is_inserting==1
         sorted_substrate_inserting_ix = nascent_to_substrate_ixs[nascent_ix]
     elseif is_nascent==1
@@ -105,7 +105,7 @@ GPU kernel for computing next agent positions based on forces.
     end
 
     #tally forces acting on this agent (ignore substrate/inserting agent, if one exists)
-    resultant_force = tally_attr_rep_forces_gpu(
+    resultant_force = tally_interaction_forces_gpu(
         sorted_ix,
         sorted_substrate_inserting_ix,
         positions,
@@ -209,7 +209,7 @@ end
 
 
 """
-    function tally_attr_rep_forces_gpu(
+    function tally_interaction_forces_gpu(
         sorted_ix::Int, 
         sorted_substrate_inserting_ix::Int,
         positions::AbstractVector{Float32},
@@ -228,9 +228,11 @@ end
         params_gpu::ParamsGPU
     )
 
-Tally the total attraction/repulsion forces acting on an agent from its neighbours. Directly analogous to the CPU version.
+Tally the total pairwise interaction forces acting on an agent from its neighbours, using the force
+law in `params_gpu.pair_laws` for each pair class. Directly analogous to the CPU version
+(`tally_interaction_forces`).
 """
-@inline function tally_attr_rep_forces_gpu(
+@inline function tally_interaction_forces_gpu(
         sorted_ix::Int, 
         sorted_substrate_inserting_ix::Int,
         positions::AbstractVector{Float32},
@@ -252,13 +254,18 @@ Tally the total attraction/repulsion forces acting on an agent from its neighbou
     #initialise
     resultant_force = SVector{2, Float32}(0.0f0, 0.0f0)
 
+    #pull out this agent's position, radius and OMP bit (identifiers are odd for OMPs, even for LPS)
+    agent_position = SVector{2, Float32}(positions[2*sorted_ix-1], positions[2*sorted_ix])
+    agent_radius = effective_radii[sorted_ix]
+    agent_is_OMP = identifiers[sorted_ix] & 1
+
     #determine the cell the agent is in
     agent_cell_z_ix = agent_cell_z_ixs[sorted_ix]
     agent_cell_ix = z_ix_to_coords[2*agent_cell_z_ix-1]
     agent_cell_jx = z_ix_to_coords[2*agent_cell_z_ix]
 
     #calculate how wide around this cell we need to search for neighbours
-    agent_buffer_radius = effective_radii[sorted_ix] + params_gpu.sensing_radius + max_effective_radius
+    agent_buffer_radius = agent_radius + params_gpu.sensing_radius + max_effective_radius
     
     #add in the error from movement of this agent and all possible neighbours since last grid sync
     agent_buffer_radius += max_agg_dist + agg_dist_since_grid_sync[sorted_ix]
@@ -290,40 +297,23 @@ Tally the total attraction/repulsion forces acting on an agent from its neighbou
             
             for sorted_n_ix = start_agent:(start_agent + num_agents - 1)
 
-                #avoid self-interaction and attr-rep forces between substrate-inserting pairs
+                #avoid self-interaction and interaction forces between substrate-inserting pairs
                 if sorted_n_ix!=sorted_ix && sorted_n_ix!=sorted_substrate_inserting_ix
 
-                    #work out which type of interaction (for determining mu_attr)
-                    num_OMPs_in_interaction = 
-                        (identifiers[sorted_ix] & 1) + 
-                        (identifiers[sorted_n_ix] & 1)
-                    if num_OMPs_in_interaction==0
-                        mu_attr = params_gpu.mu_attr_LPS_LPS
-                    elseif num_OMPs_in_interaction==1
-                        mu_attr = params_gpu.mu_attr_OMP_LPS
-                    elseif num_OMPs_in_interaction==2
-                        mu_attr = params_gpu.mu_attr_OMP_OMP
-                    else
-                        mu_attr = 0.0f0  #should never happen
-                    end
-
-                    #pull out agent position
-                    agent_position = SVector{2, Float32}(positions[2*sorted_ix-1], positions[2*sorted_ix])
                     neighbour_position = SVector{2, Float32}(positions[2*sorted_n_ix-1], positions[2*sorted_n_ix])
 
-                    #compute force between agent and neighbour
-                    resultant_force += compute_attr_rep_force_gpu(
+                    #force law for this pair class, indexed by the number of OMPs in the pair (0, 1 or 2) + 1
+                    law = params_gpu.pair_laws[agent_is_OMP + (identifiers[sorted_n_ix] & 1) + 1]
+
+                    #add force contribution from this neighbour
+                    resultant_force += compute_interaction_force_gpu(
+                        law,
                         agent_position,
-                        effective_radii[sorted_ix],
+                        agent_radius,
                         neighbour_position,
                         effective_radii[sorted_n_ix],
                         dims,
-                        params_gpu.sensing_radius,
-                        mu_attr,
-                        params_gpu.mu_rep,
-                        params_gpu.max_repulsion,
-                        params_gpu.rho,
-                        params_gpu.k_C
+                        params_gpu
                     )
             
                 end
@@ -334,6 +324,35 @@ Tally the total attraction/repulsion forces acting on an agent from its neighbou
     end
 
     return resultant_force
+end
+
+
+
+"""
+    compute_interaction_force_gpu(law::PairLawGPU, agent_pos::SVector{2, Float32}, agent_rad::Float32,
+                                  neighbour_pos::SVector{2, Float32}, neighbour_rad::Float32,
+                                  dims::SVector{2, Float32}, params_gpu::ParamsGPU)
+
+Compute the interaction force on an agent from one neighbour, using the pairwise force function for
+`law`. Directly analogous to the CPU version (`compute_interaction_force`).
+"""
+@inline function compute_interaction_force_gpu(law::PairLawGPU, agent_pos::SVector{2, Float32}, agent_rad::Float32,
+                                               neighbour_pos::SVector{2, Float32}, neighbour_rad::Float32,
+                                               dims::SVector{2, Float32}, params_gpu::ParamsGPU) :: SVector{2, Float32}
+    if law.kind == ATTR_REP_LAW
+        return compute_attr_rep_force_gpu(
+            agent_pos, agent_rad, neighbour_pos, neighbour_rad, dims,
+            params_gpu.sensing_radius, law.mu_attr, law.mu_rep, params_gpu.max_repulsion, params_gpu.rho, params_gpu.k_C
+        )
+    elseif law.kind == PURE_REP_LAW
+        return compute_pure_repulsion_force_gpu(
+            agent_pos, agent_rad, neighbour_pos, neighbour_rad, dims,
+            params_gpu.sensing_radius, law.mu_rep, params_gpu.max_repulsion, params_gpu.rho
+        )
+    else
+        #a kernel can't throw; unknown law codes are rejected on the host by `pair_law` and never reach the device
+        return SVector{2, Float32}(0.0f0, 0.0f0)
+    end
 end
 
 
@@ -371,7 +390,7 @@ Compute the attraction/repulsion force between two agents in the GPU simulation.
         ideal_dist = agent_rad + neighbour_rad
 
         #repulsion
-        force_mag=0
+        force_mag=0.0f0
         if dist<=rho*ideal_dist
             force_mag = max_repulsion
         elseif dist<ideal_dist && dist>rho*ideal_dist
@@ -384,6 +403,61 @@ Compute the attraction/repulsion force between two agents in the GPU simulation.
             norm_dist = (dist - ideal_dist)/((1.0f0-rho)*ideal_dist)
             force_mag = mu_attr*ideal_dist*norm_dist*exp(-k_C*norm_dist)
         end
+        force = (force_mag/dist)*force_vec
+    end
+
+    return force
+end
+
+
+"""
+    compute_pure_repulsion_force_gpu(agent_pos::SVector{2, Float32}, agent_rad::Float32,
+                                     neighbour_pos::SVector{2, Float32}, neighbour_rad::Float32,
+                                     dims::SVector{2, Float32}, sensing_radius::Float32,
+                                     mu_rep::Float32, max_repulsion::Float32, rho::Float32)
+
+Compute the pure repulsion force between two agents in the GPU simulation. Directly analogous to the
+CPU version (`compute_pure_repulsion_force`).
+"""
+@inline function compute_pure_repulsion_force_gpu(agent_pos::SVector{2, Float32}, agent_rad::Float32,
+                                                  neighbour_pos::SVector{2, Float32}, neighbour_rad::Float32,
+                                                  dims::SVector{2, Float32}, sensing_radius::Float32,
+                                                  mu_rep::Float32, max_repulsion::Float32, rho::Float32) :: SVector{2, Float32}
+
+    #compute vector and distance between agents
+    force_vec = shortest_vec_gpu(agent_pos, neighbour_pos, dims)
+    dist = sqrt(force_vec[1]*force_vec[1] + force_vec[2]*force_vec[2])
+
+    #catch the case where distance is extremely small (avoid div by zero)
+    dist_eps = Float32(1e-8)
+    if dist<dist_eps
+        return SVector{2, Float32}(0.0f0, 0.0f0)
+    end
+
+    #check if within sensing radius
+    if dist > agent_rad + neighbour_rad + sensing_radius
+        force = SVector{2, Float32}(0.0f0, 0.0f0)
+    else
+        ideal_dist = agent_rad + neighbour_rad
+
+        #repulsion
+        force_mag=0.0f0
+        if dist<=rho*ideal_dist
+            force_mag = max_repulsion
+        else
+            #force is -mu_rep*ideal_dist*log(1+x)/x, with x the normalised distance from contact;
+            #log(1+x)/x tends to 1 at contact (x=0), so use that limit there to avoid 0/0
+            norm_dist = (dist - ideal_dist)/((1.0f0-rho)*ideal_dist)
+            if abs(norm_dist) < Float32(1e-8)
+                force_mag = -mu_rep*ideal_dist
+            else
+                force_mag = -mu_rep*ideal_dist*log1p(norm_dist)/norm_dist
+            end
+            if force_mag < max_repulsion
+                force_mag = max_repulsion
+            end
+        end
+
         force = (force_mag/dist)*force_vec
     end
 
